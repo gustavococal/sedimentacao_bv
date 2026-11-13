@@ -47,6 +47,8 @@ def draw_overlay(pr: PanelResult, min_width: int = 760) -> np.ndarray:
     cv2.polylines(img, [pts(d.interface)], False, RED, 3, cv2.LINE_AA)
 
     label = f"sediment {100 * pr.fraction:.1f}% of shell height  ({pr.palette.get('palette', '?')})"
+    if d.liquid_level is not None:
+        label = f"fill {100 * d.liquid_level:.1f}%  " + label
     (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.62, 2)
     y0 = img.shape[0] - 12
     cv2.rectangle(img, (6, y0 - th - 10), (16 + tw, y0 + 6), (0, 0, 0), -1)
@@ -206,6 +208,12 @@ def _positions_section(photos: list[PhotoResult]) -> list[str]:
 def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, plotly_js: str = "inline") -> None:
     """Write a self-contained HTML report."""
     s = model.summary()
+    if any(p.ok and p.liquid_level is not None for p in photos):
+        fill_source = "fill line read from the photos"
+    elif s["fill_pct_of_shell_height"] >= 99.95:
+        fill_source = "no fill line found, tank taken as full"
+    else:
+        fill_source = "level typed in"
     fig3d = model.figure()
     parts = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
@@ -221,6 +229,9 @@ def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, 
         f"<div class='tile'><b>{s['liquid_volume_m3']:,.1f} m³</b><span>liquid volume</span></div>",
         f"<div class='tile'><b>{s['sediment_height_mean_m']:.2f} m</b><span>mean sediment height "
         f"(measured range {s['sediment_height_min_m']:.2f} to {s['sediment_height_max_m']:.2f} m)</span></div>",
+        f"<div class='tile'><b>{s['fill_pct_of_shell_height']:.0f}%</b><span>filled: liquid surface at "
+        f"{s['fill_height_m']:g} m of {s['shell_height_m']:g} m ({fill_source})</span></div>",
+        f"<div class='tile'><b>{s['sediment_pct_of_capacity']:.1f}%</b><span>sediment, share of the whole tank</span></div>",
         f"<div class='tile'><b>{s['wall_measured_deg']}°</b><span>of the wall seen in photos, out of 360°</span></div>",
         "</div>",
         "<h2>3D model</h2><div class='card'>",
@@ -232,6 +243,7 @@ def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, 
         "</div>",
         "<h2>Detection in each photo</h2>",
         "<p class='legend'><span><i style='background:#50dc50'></i>shell top</span>"
+        "<span><i style='background:#00e5ff'></i>fill line, if the tank is not full</span>"
         "<span><i style='background:#eb2828'></i>sediment line</span>"
         "<span><i style='background:#2896eb'></i>shell base</span></p>",
     ]
@@ -264,8 +276,8 @@ def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, 
         "uses the smoothest surface that meets the measured wall heights.</li>",
         "<li>Wall that no photo covered takes the average of the measured wall (dotted red line). "
         "Photos from more sides shrink that assumption.</li>",
-        "<li>The first thermal step below the rim is read as the sediment line, and the liquid is taken "
-        "to reach the fill height given on the command line.</li>",
+        "<li>The app looks for a fill line above the sediment line. If it finds one, the liquid reaches "
+        "that line. If it finds none, the tank counts as full, unless a liquid level was typed in.</li>",
         "<li>Check the overlays above. The green and blue lines must sit on the shell top and base for "
         "the percentage to hold.</li>",
         "</ul></div></main></body></html>",

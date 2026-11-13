@@ -25,7 +25,7 @@ from .imageio import grid_cells, load_image
 from .palette import PALETTE_CHOICES
 from .webform import serve_form
 
-_LINES = ("top", "sediment", "base")
+_LINES = ("top", "fill", "sediment", "base")
 
 
 def _file_image(photo) -> np.ndarray:
@@ -62,9 +62,13 @@ def _guess_lines(photo, shape, cols: int, rows: int) -> dict[str, list[list[floa
     dy = p.panel.box[1] - oy - cells[p.panel.index][1]
     d = p.detection
     pick = np.flatnonzero(d.valid)[[0, int(d.valid.sum()) // 2, -1]]
-    out = {}
-    for name, ys in (("top", d.top), ("sediment", d.interface), ("base", d.bottom)):
-        out[name] = [[round(d.x[i] / p.panel.scale + dx, 1), round(float(ys[i]) / p.panel.scale + dy, 1)] for i in pick]
+    out = dict(empty)
+    lines = [("top", d.top), ("sediment", d.interface), ("base", d.bottom)]
+    if d.upper_lines:
+        lines.append(("fill", d.upper_lines[-1]))
+    for name, ys in lines:
+        out[name] = [[round(d.x[i] / p.panel.scale + dx, 1), round(float(ys[i]) / p.panel.scale + dy, 1)]
+                     for i in pick if not np.isnan(ys[i])]
     return out
 
 
@@ -149,6 +153,7 @@ def apply_marks(options, marks: dict):
     options.top_line = marks["top"] or None
     options.bottom_line = marks["base"] or None
     options.sediment_line = marks["sediment"] if len(marks["sediment"]) >= 2 else None
+    options.fill_line = marks.get("fill") or None
     return options
 
 
@@ -156,7 +161,7 @@ _PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mark the tank</title>
 <style>
-:root{--ink:#1c2329;--muted:#5b6770;--line:#dde2e6;--bg:#f5f6f7;--top:#1e9e3c;--sediment:#e02020;--base:#1f7fd6}
+:root{--ink:#1c2329;--muted:#5b6770;--line:#dde2e6;--bg:#f5f6f7;--top:#1e9e3c;--fill:#0e9fb0;--sediment:#e02020;--base:#1f7fd6}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:1040px;margin:0 auto;padding:22px 16px 90px}
@@ -197,6 +202,7 @@ const DATA = __DATA__;
 const NS = 'http://www.w3.org/2000/svg';
 const LINES = [
   ['top', 'Rim', 'var(--top)', 'Click along the top edge of the tank wall: left, middle and right.'],
+  ['fill', 'Fill line', 'var(--fill)', 'Only if the tank is not full: click on the liquid surface at the left end of the wall and at the right end. Leave it empty for a full tank.'],
   ['sediment', 'Sediment line', 'var(--sediment)', 'Click on the sediment line at the left end of the wall and at the right end. Add points where it bends.'],
   ['base', 'Base', 'var(--base)', 'Click along the foot of the tank wall: left, middle and right.'],
 ];
@@ -206,7 +212,7 @@ const states = [];
 
 DATA.photos.forEach(p => {
   const st = {index: p.index, cols: p.cols, rows: p.rows, palette: p.palette, tool: 'sediment',
-              lines: {top: p.lines.top.slice(), sediment: p.lines.sediment.slice(), base: p.lines.base.slice()}};
+              lines: {top: p.lines.top.slice(), fill: (p.lines.fill || []).slice(), sediment: p.lines.sediment.slice(), base: p.lines.base.slice()}};
   states.push(st);
   const sec = tag('section', {className: 'photo'}, document.getElementById('photos'));
   const h = tag('h2', {}, sec); h.append(p.label + ' '); tag('small', {textContent: p.name}, h);
@@ -222,7 +228,7 @@ DATA.photos.forEach(p => {
       const v = Math.round(+inp.value);
       if (!(v >= 1 && v <= 12) || v === st[key]) return;
       st[key] = v;
-      st.lines = {top: [], sediment: [], base: []};  // the first picture changed size, old marks no longer fit
+      st.lines = {top: [], fill: [], sediment: [], base: []};  // the first picture changed size, old marks no longer fit
       drawGrid(); drawFrame(); drawMarks();
     });
   };

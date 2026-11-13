@@ -115,7 +115,7 @@ The example files are montages of one frame in four palettes. The app splits a m
 | Option | Purpose |
 |---|---|
 | `--diameter`, `--height` | Tank diameter and shell height in metres (required) |
-| `--fill-height` | Liquid surface above the floor in metres. Default: full tank |
+| `--fill-height` | Liquid surface above the floor in metres. Default: read from the fill line in the photos, or a full tank if no fill line shows |
 | `--azimuth` | Camera position around the tank, degrees, one per photo. Leave it out and the app matches the photos or asks you |
 | `--place` | `auto` (match, ask only if unclear), `browser` (always ask on the plan page), `terminal` (always ask typed questions) |
 | `--place-port` | Port for the placement page. Default: any free port |
@@ -125,7 +125,8 @@ The example files are montages of one frame in four palettes. The app splits a m
 | `--panel` | Frame of a montage to use: `all` or an index from 0 |
 | `--crop x0,y0,x1,y1` | Analyse one box of each file, to cut away scale bars or logos |
 | `--min-contrast` | Smallest temperature step treated as a line, as a share of the image range. Default 0.08 |
-| `--skip-lines N` | Thermal lines above the sediment line to ignore. Use 1 if the liquid surface shows on the wall. The app then reads the fill height from that line |
+| `--fill-line` | Rough liquid surface on the wall as `"x,y;x,y"`, for a tank that is not full. The app snaps it to the nearest temperature step and looks for the sediment line below it |
+| `--skip-lines N` | Thermal lines above the sediment line to ignore, for walls with extra bands. The last skipped line counts as the fill line |
 | `--gui`, `--port` | Open the app as a page in the browser, on the given port (default 8765) |
 | `--mark` | `auto` (ask on a browser page only for photos the app cannot read), `always`, `never` |
 | `--no-update` | Skip the check for a newer version |
@@ -155,6 +156,16 @@ Check the overlay afterwards. The red line has to sit on the step you meant, and
 - Export white-hot greyscale if the camera allows it. Colour palettes work, with a little more noise.
 - Keep scale bars, crosshairs and logos off the tank wall, or cut them away with `--crop`.
 - Shoot a few hours after the tank has started to warm or cool. Sediment and liquid change temperature at different rates, and that difference draws the line.
+
+## Tanks that are not full
+
+The wall above the liquid holds no liquid behind it, so it sits at a different temperature and a second line shows: the fill line. The app looks for it on every photo.
+
+- **Two lines on the wall.** The upper one is the fill line and the lower one the sediment line. The app confirms this with the tank's side outline, which carries on below a line on the wall and stops at the tank base. The overlay draws the fill line in light blue, and the report shows how full the tank is. Sediment and liquid shares then refer to the contents below the fill line.
+- **Cannot tell.** If the outline cannot be checked, or the only line sits above half the shell height, the app asks. The marking page has a **Fill line** tool next to rim, sediment line and base. Leave it empty for a full tank.
+- **You know the level.** Type it in the "Liquid level" field of the browser app, or pass `--fill-height`. A typed level wins over the photos.
+
+A tank that is not full and holds no sediment shows one line only, and so does a full tank with sediment. The app cannot tell these apart from one line, which is why a high single line triggers the question.
 
 ## Method
 
@@ -186,7 +197,7 @@ On the two example photos, the four palettes agree within 1 point (21.5 to 21.7%
 - **Photo matching.** The matcher is cautious by design. It needs a wall with visible patches and 40° of shared wall, so expect it to ask you for photos taken far apart. A wrong position puts the sediment on the wrong side of the model, which is worse than a question.
 - **Unseen wall.** Wall that no photo covers takes the average of the measured wall. The report draws it as a dotted line.
 - **Check the overlay.** The percentage holds only if the green line sits on the shell top and the blue line on the shell base. If the wall shows no sediment line, the detector can latch onto the base of the tank, and the overlay shows the red line where the wall meets the ground.
-- **Liquid surface.** The first thermal step below the rim counts as the sediment line. If the liquid surface shows on the wall, pass `--skip-lines 1`.
+- **Fill line.** The fill line shows only if the empty wall above the liquid differs in temperature from the wetted wall. On a photo with a faint fill line the tank counts as full, and the sediment share of the contents comes out too low. Check the overlay for the light blue line, or type the level in.
 - **Thin beds.** A band thinner than about 3% of the image height blends into the tank base. Move closer.
 - **Tank shape.** Vertical cylinders with a flat floor. Cone or dished floors need a different volume formula.
 - **Lens.** The app applies no lens distortion correction. Wide-angle thermal lenses bend the lines near the frame edges by a few pixels.

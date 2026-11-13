@@ -155,6 +155,7 @@ class TankApp:
                 _RESULT.replace("__FOLDER__", _escape(str(self.run_dir.resolve())))
                 .replace("__SEDIMENT__", f"{s['sediment_pct_of_contents']:.1f}")
                 .replace("__LIQUID__", f"{s['liquid_pct_of_contents']:.1f}")
+                .replace("__FILL__", f"{s['fill_pct_of_shell_height']:.0f}")
             )
         return None
 
@@ -319,9 +320,9 @@ footer{color:var(--muted);font-size:13px;margin-top:18px}
   <div class="fields">
     <label>Diameter (m)<input id="diameter" type="number" min="0" step="any" inputmode="decimal"></label>
     <label>Shell height (m)<input id="height" type="number" min="0" step="any" inputmode="decimal"></label>
-    <label>Liquid level (m), if not full<input id="fill" type="number" min="0" step="any" inputmode="decimal" placeholder="full"></label>
+    <label>Liquid level (m), if you know it<input id="fill" type="number" min="0" step="any" inputmode="decimal" placeholder="read from the photos"></label>
   </div>
-  <label class="check"><input id="always" type="checkbox"> <span>Let me mark the tank's rim, sediment line and base myself on every photo</span></label>
+  <label class="check"><input id="always" type="checkbox"> <span>Let me mark the tank's rim, fill line, sediment line and base myself on every photo</span></label>
 </div>
 
 <div class="go"><button id="go" class="primary" type="button">Analyse</button><span id="status" role="status"></span></div>
@@ -400,7 +401,7 @@ header .where{color:var(--muted);font-size:13px;overflow-wrap:anywhere;flex:1 1 
 iframe{flex:1;width:100%;border:0;min-height:480px}
 </style></head><body>
 <header>
-  <strong>Sediment __SEDIMENT__% &middot; Liquid __LIQUID__%</strong>
+  <strong>Sediment __SEDIMENT__% &middot; Liquid __LIQUID__% &middot; Tank filled to __FILL__%</strong>
   <a class="primary" href="/" style="text-decoration:none">New analysis</a>
   <a class="plain" href="/files/report.html" target="_blank" rel="noopener">Open the report in its own tab</a>
   <a class="plain" href="/files/tank_model.obj" download>Download the 3D model</a>

@@ -32,6 +32,8 @@ class DetectParams:
     top_line: list[tuple[float, float]] | None = None  # manual override, working pixels
     bottom_line: list[tuple[float, float]] | None = None
     interface_line: list[tuple[float, float]] | None = None  # rough hand-drawn sediment line, snapped to the step
+    fill_line: list[tuple[float, float]] | None = None  # rough hand-drawn liquid surface, snapped to the step
+    find_fill: bool = True  # look for the liquid surface above the sediment line
 
 
 @dataclass
@@ -59,7 +61,7 @@ class WallDetection:
     noise: float  # step-filter noise inside the liquid zone, same units
     left_edge: EdgeLine | None = None
     right_edge: EdgeLine | None = None
-    upper_lines: list[np.ndarray] = field(default_factory=list)  # skipped lines (y per column)
+    upper_lines: list[np.ndarray] = field(default_factory=list)  # lines above the sediment line (y per column). The last is the fill line
     shape: tuple[int, int] = (0, 0)
     notes: list[str] = field(default_factory=list)
 
@@ -402,7 +404,9 @@ def _split_thin_band(
     return up, np.polyval(coef, xs.astype(float))
 
 
-def _silhouette(T: np.ndarray, x_end: int, side: int, y0: int, y1: int, tau: float) -> EdgeLine | None:
+def _silhouette(
+    T: np.ndarray, x_end: int, side: int, y0: int, y1: int, tau: float, min_rows: float | None = None
+) -> EdgeLine | None:
     """Fit the tank's left (side=-1) or right (side=+1) outline as a straight line.
 
     Searches every line that crosses rows y0 and y1 within a window around
@@ -410,7 +414,7 @@ def _silhouette(T: np.ndarray, x_end: int, side: int, y0: int, y1: int, tau: flo
     temperature from tank to background.
     """
     h, w = T.shape
-    if y1 - y0 < max(12, 0.08 * h):
+    if y1 - y0 < (max(12, 0.08 * h) if min_rows is None else min_rows):
         return None
     g = max(1, int(round(0.006 * w)))
     blur = cv2.blur(T, (2 * g + 1, 3))
@@ -448,6 +452,48 @@ def _silhouette(T: np.ndarray, x_end: int, side: int, y0: int, y1: int, tau: flo
     return EdgeLine(slope=float(slope), intercept=float(xa - slope * y0), strength=float(strength))
 
 
+def _upper_line_is_fill(T: np.ndarray, D: np.ndarray, first, second, half: int, tau: float) -> str:
+    """Is the first line on the wall the liquid surface, with the sediment line below it?
+
+    Two lines under the rim can be (fill line, sediment line) on a tank that
+    is not full, or (sediment line, tank base) on a full one. The tank's side
+    outline tells them apart: it carries on below a line that lies on the
+    wall and stops at the base. Returns "yes", "no" or "maybe" (the outline
+    cannot be checked, but the temperatures fit a liquid band between two
+    cooler or two warmer zones).
+    """
+    if second is None:
+        return "no"
+    h, w = T.shape
+    (a1, b1, path1, s1), (a2, b2, path2, s2) = first, second
+    shared = min(b1, b2) - max(a1, a2) + 1
+    if shared < 0.6 * (b1 - a1 + 1):
+        return "no"
+    lo, hi = max(a1, a2), min(b1, b2)
+    gap = np.median(path2[lo - a2 : hi - a2 + 1] - path1[lo - a1 : hi - a1 + 1])
+    if gap < half + 2:
+        return "no"
+    xs2 = np.arange(a2, b2 + 1)
+    try:
+        base, _ = _find_bottom(D, xs2, path2 + half, half, 0.75 * tau)
+    except DetectionError:
+        return "no"  # nothing under the second line: it is the base itself
+    pad = max(2, half // 3)
+    y0 = int(np.percentile(path2, 90)) + pad
+    y1 = int(min(np.percentile(base, 10), h - 1)) - pad
+    margin = 0.03 * w
+    rows = max(6, 0.03 * h)
+    checkable = y1 - y0 >= rows and (a2 > margin or b2 < w - 1 - margin)
+    if checkable:
+        for image in (T, 1.0 - T):  # the band may be warmer or colder than what lies behind the tank
+            if a2 > margin and _silhouette(image, a2, -1, y0, y1, tau, rows) is not None:
+                return "yes"
+            if b2 < w - 1 - margin and _silhouette(image, b2, +1, y0, y1, tau, rows) is not None:
+                return "yes"
+        return "no"
+    return "maybe" if s1 != s2 else "no"
+
+
 # --------------------------------------------------------------------------
 # public entry point
 # --------------------------------------------------------------------------
@@ -473,6 +519,12 @@ def _detect_with_hand_line(
         notes.append("sediment line placed by hand, snapped to the nearest temperature step")
     else:
         notes.append("sediment line placed by hand. No temperature step lies near it, so it is used exactly as drawn")
+
+    upper = []
+    if p.fill_line:
+        fill, _, fill_snapped = _snap_to_step(D, xs, _polyline(p.fill_line, xs.astype(float)), max(4, int(round(0.06 * h))), tau)
+        upper.append(fill)
+        notes.append("fill line placed by hand" + (", snapped to the nearest temperature step" if fill_snapped else ", used exactly as drawn"))
 
     top0 = None
     if p.top_line:
@@ -503,7 +555,7 @@ def _detect_with_hand_line(
         x=xs, top=top, skyline=top.copy(), interface=interface, bottom=bottom, valid=valid,
         polarity=polarity, contrast=contrast, noise=noise,
         left_edge=_silhouette(T, xa, -1, y0, y1, tau), right_edge=_silhouette(T, xb, +1, y0, y1, tau),
-        shape=(h, w), notes=notes,
+        upper_lines=upper, shape=(h, w), notes=notes,
     )
 
 
@@ -528,9 +580,25 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
     start = np.where(top0 >= 0, top0 + 1, -1)
     stop = np.full(w, h - 1)
 
+    def below(a: int, b: int, path: np.ndarray) -> np.ndarray:
+        s = np.full(w, -1)
+        s[a : b + 1] = path.astype(int) + 1
+        return s
+
     # Thermal lines on the wall, top to bottom. The sediment line is the first
-    # one unless the caller says an upper line (liquid surface) is visible.
+    # one unless a line above it is the liquid surface of a tank that is not full.
     upper: list[tuple[int, int, np.ndarray]] = []
+    if p.fill_line:
+        pts = np.array(sorted(p.fill_line), float)
+        cols = np.flatnonzero(top0 >= 0)
+        fa, fb = int(max(0, np.floor(pts[:, 0].min()))), int(min(w - 1, np.ceil(pts[:, 0].max())))
+        if fb - fa < max(10, 0.1 * w) and cols.size:  # one point: a level line across the tank
+            fa, fb = int(cols[0]), int(cols[-1])
+        fxs = np.arange(fa, fb + 1)
+        fill, _, fill_snapped = _snap_to_step(D, fxs, _polyline(p.fill_line, fxs.astype(float)), max(4, int(round(0.06 * h))), tau)
+        upper.append((fa, fb, fill))
+        start = below(fa, fb, fill)
+        notes.append("fill line placed by hand" + (", snapped to the nearest temperature step" if fill_snapped else ", used exactly as drawn"))
     line = None
     for k in range(p.skip_lines + 1):
         line = _trace_line(D, start, stop, tau, top0, p.min_run)
@@ -539,8 +607,17 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
         if k < p.skip_lines:
             xa, xb, path, _ = line
             upper.append((xa, xb, path))
-            start = np.full(w, -1)
-            start[xa : xb + 1] = path.astype(int) + 1
+            start = below(xa, xb, path)
+    if line is not None and not upper and p.find_fill:
+        second = _trace_line(D, below(*line[:3]), stop, tau, top0, p.min_run)
+        verdict = _upper_line_is_fill(T, D, line, second, half, tau)
+        if verdict == "yes":
+            upper.append(line[:3])
+            line = second
+            notes.append("fill line found above the sediment line")
+        elif verdict == "maybe":
+            notes.append("a second line shows on the wall below this one, so this one may be the fill line. "
+                         "Mark the lines by hand to settle it")
     if line is None:
         what = "sediment line" if not upper else f"thermal line number {len(upper) + 1}"
         raise DetectionError(

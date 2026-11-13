@@ -333,7 +333,7 @@ def test_cli_uses_matched_positions(tmp_path):
     photos = json.loads((out / "results.json").read_text())["photos"]
     assert photos[1]["camera_azimuth_deg"] == pytest.approx(60, abs=4)
     assert photos[1]["camera_azimuth_source"] == "matched from the wall pattern"
-    assert "Camera positions" in (out / "report.html").read_text()
+    assert "Camera positions" in (out / "report.html").read_text(encoding="utf-8")
 
 
 def test_cli_asks_in_the_terminal(tmp_path, monkeypatch):
@@ -783,3 +783,92 @@ def test_update_skips_a_plain_folder_and_an_unreachable_repository(repos, tmp_pa
     assert pull_updates(tmp_path)["status"] == "skipped"  # not a clone
     git(user, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
     assert pull_updates(user)["status"] == "skipped"  # remote gone: the app must still start
+
+
+# ---- fill line of a tank that is not full -----------------------------------
+
+@pytest.mark.parametrize("fill, sediment", [(0.7, 0.25), (0.85, 0.15), (0.5, 0.30)])
+def test_fill_line_is_found_on_a_tank_that_is_not_full(fill, sediment):
+    det = detect_wall(render_tank(sediment=sediment, fill=fill))
+    assert det.liquid_level == pytest.approx(fill, abs=0.02)
+    assert np.median(det.fraction[det.valid]) == pytest.approx(sediment, abs=0.02)
+    assert "fill line found above the sediment line" in det.notes
+
+
+def test_fill_line_with_liquid_colder_than_the_wall_above():
+    det = detect_wall(render_tank(sediment=0.2, fill=0.6, liquid_temp=0.35, sediment_temp=0.6, vapour_temp=0.62))
+    assert det.liquid_level == pytest.approx(0.6, abs=0.02)
+    assert np.median(det.fraction[det.valid]) == pytest.approx(0.2, abs=0.02)
+
+
+@pytest.mark.parametrize("kw", [dict(sediment=0.25), dict(sediment=0.25, liquid_temp=0.55, sediment_temp=0.85),
+                                dict(sediment=0.2, yaw_deg=14), dict(sediment=0.6)])
+def test_full_tank_shows_no_fill_line(kw):
+    assert detect_wall(render_tank(**kw)).liquid_level is None
+
+
+def test_example_photos_show_no_fill_line():
+    for name in ("tank_view1_montage.webp", "tank_view2_montage.webp"):
+        assert analyse_photo(EXAMPLES / name).liquid_level is None
+
+
+def test_model_of_a_tank_that_is_not_full(tmp_path):
+    path = save_photo(tmp_path / "partial.png", 0, sediment=0.25, fill=0.7)
+    photo = analyse_photo(path, diameter=20, height=10)
+    assert photo.liquid_level == pytest.approx(0.7, abs=0.02)
+    assert not needs_help(photo)
+    s = build_model([photo], diameter=20, height=10).summary()
+    assert s["fill_height_m"] == pytest.approx(7.0, abs=0.2)
+    assert s["sediment_pct_of_contents"] == pytest.approx(100 * 0.25 / 0.7, abs=3)
+    # a level typed by the person wins over the photo
+    assert build_model([photo], diameter=20, height=10, fill_height=9).summary()["fill_height_m"] == 9
+
+
+def test_a_high_single_line_is_flagged_as_a_possible_fill_line(tmp_path):
+    """Liquid to 60% and no sediment: one line on the wall, and it is the fill line."""
+    photo = analyse_photo(save_photo(tmp_path / "clean.png", 0, sediment=0.0, fill=0.6))
+    assert any("fill line" in reason for reason in needs_help(photo))
+
+
+def test_fill_line_marked_by_hand(tmp_path):
+    thermal = render_tank(sediment=0.25, fill=0.7)
+    det = detect_wall(thermal)
+    path = tmp_path / "tank.png"
+    cv2.imwrite(str(path), colourise(thermal))
+    _, top_trim, _, _ = split_panels(cv2.imread(str(path)))[0]
+    cols = det.x[[0, len(det.x) // 2, -1]]
+    # marks from the page count from the corner of the grid cell, here the whole file
+    line = lambda ys, shift=0.0: [(float(x), float(np.interp(x, det.x, ys)) + shift) for x in cols]
+    marks = {"grid": (1, 1), "palette": "white-hot", "top": line(det.top), "base": line(det.bottom),
+             "sediment": line(det.interface, 4.0), "fill": line(det.upper_lines[-1], -4.0)}
+    photo = analyse_photo(path, apply_marks(PhotoOptions(), marks))
+    assert "fill line placed by hand, snapped to the nearest temperature step" in photo.panels[0].detection.notes
+    assert photo.liquid_level == pytest.approx(0.7, abs=0.02)
+    assert photo.fraction == pytest.approx(0.25, abs=0.02)
+
+    # only the fill line given: the app finds the sediment line below it
+    trimmed = [(x, y - top_trim) for x, y in marks["fill"]]  # without a grid, points count from the trimmed frame
+    only_fill = analyse_photo(path, PhotoOptions(palette="white-hot", fill_line=trimmed))
+    assert only_fill.liquid_level == pytest.approx(0.7, abs=0.02)
+    assert only_fill.fraction == pytest.approx(0.25, abs=0.02)
+
+
+def test_marks_carry_the_fill_line():
+    body = {"photos": [{"index": 0, "cols": 1, "rows": 1, "palette": "auto",
+                        "lines": {"top": [], "fill": [[90, 40], [10, 41]], "sediment": [[10, 80], [90, 80]], "base": []}}]}
+    parsed = parse_marks(body, {0})
+    assert parsed[0]["fill"] == [(10.0, 41.0), (90.0, 40.0)]
+    assert apply_marks(PhotoOptions(), parsed[0]).fill_line == [(10.0, 41.0), (90.0, 40.0)]
+    assert "Fill line" in marking_page([], {})
+
+
+def test_app_reports_how_full_the_tank_is(browser, tmp_path):
+    import json
+
+    photo = save_photo(tmp_path / "partial.png", 0, sediment=0.25, fill=0.7)
+    code, reply = browser.post("/api/start", {"diameter": 20, "height": 10, "fill_height": "", "photos": [browser.upload(photo)]})
+    assert (code, reply["next"]) == (200, "/result")
+    assert b"Tank filled to 70%" in browser.get("/result")[2]
+    tank = json.loads(browser.get("/files/results.json")[2])["tank"]
+    assert tank["fill_pct_of_shell_height"] == pytest.approx(70, abs=2)
+    assert b"fill line read from the photos" in browser.get("/files/report.html")[2]

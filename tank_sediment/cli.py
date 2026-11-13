@@ -90,6 +90,9 @@ def build_parser() -> argparse.ArgumentParser:
     det.add_argument("--mark", choices=("auto", "always", "never"), default="auto",
                      help="ask for the number of pictures in a file and the tank's limits on a page in the browser. "
                           "auto: only for photos the app cannot read on its own. always: for every photo. never: do not ask")
+    det.add_argument("--fill-line", type=_points, metavar='"x,y;x,y;..."',
+                     help="rough liquid surface on the wall, for a tank that is not full, in pixels of the frame. "
+                          "The app snaps it to the nearest temperature step")
     det.add_argument("--sediment-line", type=_points, metavar='"x,y;x,y;..."',
                      help="rough sediment line, from one side of the wall to the other, in pixels of the frame. "
                           "The app snaps it to the nearest temperature step. Use it when the wall shows several bands")
@@ -300,7 +303,7 @@ def main(argv: list[str] | None = None, interactive: bool | None = None) -> int:
     for path, az, dist, pitch in zip(args.photos, azimuths, distances, pitches):
         opt = PhotoOptions(
             azimuth_deg=az, distance_m=dist, pitch_deg=pitch, vfov_deg=args.vfov, palette=args.palette,
-            panel=panel, crop=args.crop, top_line=args.top_line, bottom_line=args.bottom_line, sediment_line=args.sediment_line,
+            panel=panel, crop=args.crop, top_line=args.top_line, bottom_line=args.bottom_line, sediment_line=args.sediment_line, fill_line=args.fill_line,
             min_contrast=args.min_contrast, skip_lines=args.skip_lines,
         )
         try:
@@ -346,9 +349,9 @@ def main(argv: list[str] | None = None, interactive: bool | None = None) -> int:
     if args.fill_height is not None:
         source = "given on the command line"
     elif any(p.liquid_level is not None for p in photos):
-        source = "read from the liquid surface in the photos"
+        source = "read from the fill line in the photos"
     else:
-        source = "tank taken as full, set --fill-height to change"
+        source = "no fill line found, tank taken as full. Set --fill-height or --fill-line to change"
     print("\nTank contents")
     print(f"  liquid surface at {s['fill_height_m']:.2f} m ({source})")
     print(f"  sediment  {s['sediment_pct_of_contents']:5.1f}%   {s['sediment_volume_m3']:10.1f} m3")

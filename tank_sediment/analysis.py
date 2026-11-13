@@ -37,6 +37,7 @@ class PhotoOptions:
     top_line: list[tuple[float, float]] | None = None  # source-pixel coordinates
     bottom_line: list[tuple[float, float]] | None = None
     sediment_line: list[tuple[float, float]] | None = None  # rough, pixels of the frame
+    fill_line: list[tuple[float, float]] | None = None  # rough liquid surface, pixels of the frame
     grid: tuple[int, int] | None = None  # pictures across and down in the file, when the person says
     min_contrast: float = 0.08
     skip_lines: int = 0
@@ -92,7 +93,7 @@ class PhotoResult:
 
     @property
     def liquid_level(self) -> float | None:
-        """Liquid surface over shell height, if the photo shows it (--skip-lines)."""
+        """Liquid surface over shell height, if the photo shows a fill line."""
         values = [p.detection.liquid_level for p in self.panels if p.ok and p.detection.liquid_level is not None]
         return float(np.median(values)) if values else None
 
@@ -161,6 +162,7 @@ def analyse_photo(
             top_line=_to_working(opt.top_line, panel),
             bottom_line=_to_working(opt.bottom_line, panel),
             interface_line=_to_working(opt.sediment_line, panel),
+            fill_line=_to_working(opt.fill_line, panel),
         )
         try:
             pr.detection = detect_wall(thermal, params)
@@ -198,6 +200,12 @@ def needs_help(photo: PhotoResult) -> list[str]:
     flagged = [p for p in good if any("out of the frame" in n or "agree on the tank base" in n for n in p.detection.notes)]
     if len(flagged) > len(good) / 2:
         reasons.append("The app is unsure where the tank's rim or base is.")
+    unsure = [p for p in good if any("may be the fill line" in n for n in p.detection.notes)]
+    if len(unsure) > len(good) / 2:
+        reasons.append("The wall shows two lines. The app cannot tell if the upper one is the fill line of a tank that is not full.")
+    elif photo.liquid_level is None and photo.fraction > 0.5:
+        reasons.append(f"The line found sits at {100 * photo.fraction:.0f}% of the shell height. "
+                       "It may be the fill line of a tank that is not full.")
     if any(p.palette.get("palette") == "luminance-fallback" for p in frames):
         reasons.append("The colours match no palette the app knows. The file may hold several pictures.")
     return reasons

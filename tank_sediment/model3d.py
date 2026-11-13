@@ -93,7 +93,8 @@ class TankModel:
         return {
             "diameter_m": self.diameter,
             "shell_height_m": self.height,
-            "fill_height_m": self.fill_height,
+            "fill_height_m": round(float(self.fill_height), 2),
+            "fill_pct_of_shell_height": round(100 * float(self.fill_height) / self.height, 1),
             "capacity_m3": round(self.capacity, 2),
             "sediment_volume_m3": round(sed, 2),
             "liquid_volume_m3": round(liq, 2),

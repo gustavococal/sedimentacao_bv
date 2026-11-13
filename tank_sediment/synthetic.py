@@ -27,6 +27,8 @@ def render_tank(
     vfov_deg: float = 45.0,
     liquid_temp: float = 0.90,
     sediment_temp: float = 0.60,
+    fill: float = 1.0,
+    vapour_temp: float = 0.68,
     ground_temp: float = 0.45,
     sky_temp: float = 0.05,
     noise: float = 0.015,
@@ -39,6 +41,8 @@ def render_tank(
     sediment         share of shell height filled with sediment. A number for a
                      level bed, or a function of wall angle (radians) for an
                      uneven one.
+    fill             liquid surface as a share of shell height. Below 1, the wall
+                     above it shows at `vapour_temp`.
     camera_distance  metres from the camera to the tank axis.
     pitch_deg        camera tilt, positive when aimed upward.
     yaw_deg          pan to the left of the tank axis, to push the tank off centre.
@@ -86,6 +90,8 @@ def render_tank(
 
     level = sediment(phi) if callable(sediment) else np.full_like(phi, float(sediment))
     wall = np.where(wz < level * H, sediment_temp, liquid_temp)
+    if fill < 1.0:  # empty space above the liquid surface
+        wall = np.where(wz > fill * H, vapour_temp, wall)
     wall = wall + 0.02 * np.sin(14 * phi)  # plate seams
     if wall_pattern:
         # Smooth random brightness around the wall. Two independent patterns,
