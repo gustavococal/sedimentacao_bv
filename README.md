@@ -12,7 +12,21 @@ pip install -r requirements.txt
 
 Python 3.10 or newer. The three dependencies are NumPy, OpenCV and Plotly.
 
-**Windows:** after the clone, double-click `install.bat` once. From then on, drag your photos onto `run.bat`, or double-click it and type the photo paths. The app asks for the tank size, asks for anything it cannot read, and opens the report in your browser.
+**Windows:** after the clone, double-click `install.bat` once. It sets the app up and puts a "Tank Sediment" shortcut on your desktop. (`create_shortcut.bat` makes the shortcut again if you lose it.)
+
+## The app in your browser
+
+Double-click the "Tank Sediment" shortcut, or `run.bat`. A black window opens and stays open while the app runs, and your browser shows the app:
+
+1. Drop the photos on the page, or click to choose them. Use one file for each spot you photographed the tank from.
+2. Type the tank diameter and shell height. The page remembers them for next time.
+3. Press **Analyse**.
+
+If the app cannot read a photo, the next page asks how many pictures the file holds and where the rim, sediment line and base are. With several photos it asks where each was taken, unless it can match them itself. The last page shows the report, with buttons to start a new analysis, download the 3D model and open the folder with the files. Each analysis goes into its own folder under `results`.
+
+Close the black window to stop the app. The photos stay on your computer: the page talks only to a server on this machine.
+
+Without the shortcut, `python -m tank_sediment` with no arguments opens the same page, and so does `--gui`. Dragging photos onto `run.bat` skips the page and runs the command-line flow on those files.
 
 ## Updates
 
@@ -112,6 +126,7 @@ The example files are montages of one frame in four palettes. The app splits a m
 | `--crop x0,y0,x1,y1` | Analyse one box of each file, to cut away scale bars or logos |
 | `--min-contrast` | Smallest temperature step treated as a line, as a share of the image range. Default 0.08 |
 | `--skip-lines N` | Thermal lines above the sediment line to ignore. Use 1 if the liquid surface shows on the wall. The app then reads the fill height from that line |
+| `--gui`, `--port` | Open the app as a page in the browser, on the given port (default 8765) |
 | `--mark` | `auto` (ask on a browser page only for photos the app cannot read), `always`, `never` |
 | `--no-update` | Skip the check for a newer version |
 | `--open-report` | Open the report in the browser at the end |

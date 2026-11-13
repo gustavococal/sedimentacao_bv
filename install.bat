@@ -4,8 +4,9 @@ cd /d "%~dp0"
 python -m venv .venv || goto :fail
 .venv\Scripts\python.exe -m pip install --upgrade pip
 .venv\Scripts\python.exe -m pip install -r requirements.txt || goto :fail
+call "%~dp0create_shortcut.bat" nopause
 echo.
-echo Installed. Double-click run.bat, or drag photos onto it.
+echo Installed. Double-click the "Tank Sediment" shortcut on your desktop, or run.bat in this folder.
 pause
 exit /b 0
 :fail

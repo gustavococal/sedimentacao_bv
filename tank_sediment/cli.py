@@ -52,6 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("photos", nargs="*", help="infrared photo(s) of the tank, one file per viewpoint. "
                                              "Leave everything out and the app asks for what it needs")
     p.add_argument("--version", action="version", version=_version())
+    p.add_argument("--gui", action="store_true",
+                   help="open the app as a page in the browser. This also happens when no arguments are given")
+    p.add_argument("--port", type=int, default=8765, help="port for the browser app (default 8765)")
     p.add_argument("--no-update", action="store_true", help="do not check the Git repository for a newer version")
     tank = p.add_argument_group("tank")
     tank.add_argument("--diameter", type=float, help="tank diameter in metres")
@@ -255,21 +258,12 @@ def _ask_number(prompt: str) -> float:
 
 
 def _fill_in_missing(args, parser: argparse.ArgumentParser, interactive: bool) -> None:
-    """Ask for the photos and tank size if the command line left them out."""
+    """Ask for the tank size if the command line left it out."""
     missing = [name for name, value in (("photos", args.photos), ("--diameter", args.diameter), ("--height", args.height)) if not value]
     if not missing:
         return
-    if not interactive:
+    if not interactive or not args.photos:
         parser.error("missing " + ", ".join(missing))
-    if not args.photos:
-        print("Which photo files show the tank? Type the paths, one per line. An empty line ends the list.")
-        while True:
-            line = input("  photo: ").strip().strip('"')
-            if not line:
-                if args.photos:
-                    break
-                continue
-            args.photos.append(line)
     if not args.diameter:
         args.diameter = _ask_number("Tank diameter in metres: ")
     if not args.height:
@@ -289,6 +283,12 @@ def main(argv: list[str] | None = None, interactive: bool | None = None) -> int:
     args = parser.parse_args(argv)
     if interactive is None:
         interactive = sys.stdin.isatty()
+    if args.gui or (interactive and not args.photos):
+        # no photos named: open the app as a page in the browser
+        from . import webapp
+
+        webapp.run_app(port=args.port)
+        return 0
     _fill_in_missing(args, parser, interactive)
     n = len(args.photos)
     azimuths = _per_photo(args.azimuth, n, None, "azimuth")

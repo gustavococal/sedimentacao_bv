@@ -590,10 +590,10 @@ def test_cli_asks_for_missing_tank_size(tmp_path, monkeypatch):
 
     photo = tmp_path / "tank.png"
     cv2.imwrite(str(photo), colourise(render_tank(sediment=0.25)))
-    answers = iter([str(photo), "", "twenty", "20", "10"])
+    answers = iter(["twenty", "20", "10"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     out = tmp_path / "out"
-    assert main(["--out", str(out), "--mark", "never"], interactive=True) == 0
+    assert main([str(photo), "--out", str(out), "--mark", "never"], interactive=True) == 0
     tank = json.loads((out / "results.json").read_text())["tank"]
     assert (tank["diameter_m"], tank["shell_height_m"]) == (20, 10)
 
@@ -602,6 +602,126 @@ def test_cli_without_arguments_and_no_one_to_ask(capsys):
     with pytest.raises(SystemExit):
         main([], interactive=False)
     assert "missing photos" in capsys.readouterr().err
+
+
+def test_no_photos_named_opens_the_browser_app(monkeypatch):
+    started = []
+    monkeypatch.setattr("tank_sediment.webapp.run_app", lambda **kw: started.append(kw))
+    assert main([], interactive=True) == 0
+    assert main(["--open-report"], interactive=True) == 0  # what run.bat passes on a double-click
+    assert main(["--gui", "--port", "9001"], interactive=False) == 0
+    assert [k["port"] for k in started] == [8765, 8765, 9001]
+
+
+# ---- the browser app -------------------------------------------------------
+
+class Browser:
+    """Talks to the app the way its pages do."""
+
+    def __init__(self, tmp_path):
+        import threading
+
+        from tank_sediment.webapp import TankApp, make_server
+
+        self.app = TankApp(tmp_path / "results")
+        self.server = make_server(self.app)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def get(self, path):
+        import urllib.request
+
+        with urllib.request.urlopen(self.url + path) as res:
+            return res.status, res.geturl()[len(self.url):], res.read()
+
+    def post(self, path, payload):
+        import json
+        import urllib.error
+        import urllib.request
+
+        req = urllib.request.Request(self.url + path, data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as res:
+                return res.status, json.loads(res.read())
+        except urllib.error.HTTPError as err:
+            return err.code, err.read().decode()
+
+    @staticmethod
+    def upload(path):
+        import base64
+
+        return {"name": path.name, "data": base64.b64encode(path.read_bytes()).decode()}
+
+
+@pytest.fixture
+def browser(tmp_path):
+    b = Browser(tmp_path)
+    yield b
+    b.close()
+
+
+def test_app_reads_a_clear_photo_straight_through(browser, tmp_path):
+    import json
+
+    photo = save_photo(tmp_path / "tank.png", 0, sediment=0.25)
+    assert b"Drop the photos here" in browser.get("/")[2]
+    code, reply = browser.post("/api/start", {"diameter": 20, "height": 10, "fill_height": "", "photos": [browser.upload(photo)]})
+    assert (code, reply["next"]) == (200, "/result")
+    assert b"Sediment 2" in browser.get("/result")[2]
+    assert browser.get("/files/report.html")[0] == 200
+    tank = json.loads(browser.get("/files/results.json")[2])["tank"]
+    assert tank["sediment_pct_of_contents"] == pytest.approx(25.0, abs=1.5)
+    assert browser.get("/mark")[1] == "/result"  # a stale page leads back to where the person is
+
+
+def test_app_asks_for_marks_then_shows_the_result(browser, tmp_path):
+    path, thermal = busy_montage(tmp_path)
+    code, reply = browser.post("/api/start", {"diameter": 20, "height": 10, "photos": [browser.upload(path)]})
+    assert reply["next"] == "/mark"
+    assert b"How many pictures are in this file?" in browser.get("/mark")[2]
+    det = detect_wall(thermal)
+    cols = det.x[[0, len(det.x) // 2, -1]]
+    pts = lambda ys: [[float(x), float(np.interp(x, det.x, ys))] for x in cols]
+    marks = {"photos": [{"index": 0, "cols": 3, "rows": 1, "palette": "auto",
+                         "lines": {"top": pts(det.top), "sediment": pts(det.interface), "base": pts(det.bottom)}}]}
+    code, reply = browser.post("/submit", marks)
+    assert (code, reply["next"]) == (200, "/result")
+    assert browser.app.summary["sediment_pct_of_contents"] == pytest.approx(25.0, abs=2.0)
+
+
+def test_app_asks_where_the_photos_were_taken(browser, tmp_path):
+    import json
+
+    a = save_photo(tmp_path / "a.png", 0, sediment=0.25)
+    b = save_photo(tmp_path / "b.png", 90, sediment=0.25)
+    code, reply = browser.post("/api/start", {"diameter": 20, "height": 10, "photos": [browser.upload(a), browser.upload(b)]})
+    assert reply["next"] == "/place"
+    assert b"Where was each photo taken?" in browser.get("/place")[2]
+    assert browser.post("/submit", {"positions": [{"index": 0, "azimuth": 0}]})[0] == 400  # one camera missing
+    code, reply = browser.post("/submit", {"positions": [{"index": 0, "azimuth": 0}, {"index": 1, "azimuth": 90}]})
+    assert reply["next"] == "/result"
+    photos = json.loads(browser.get("/files/results.json")[2])["photos"]
+    assert (photos[1]["camera_azimuth_deg"], photos[1]["camera_azimuth_source"]) == (90, "placed by hand")
+
+
+def test_app_refuses_bad_input_with_a_plain_message(browser, tmp_path):
+    import urllib.error
+
+    photo = save_photo(tmp_path / "tank.png", 0, sediment=0.25)
+    assert browser.post("/api/start", {"diameter": 20, "height": 10, "photos": []}) == (400, "Add at least one photo.")
+    assert browser.post("/api/start", {"diameter": 0, "height": 10, "photos": [browser.upload(photo)]})[0] == 400
+    notes = tmp_path / "notes.txt"
+    notes.write_text("not a picture")
+    code, text = browser.post("/api/start", {"diameter": 20, "height": 10, "photos": [browser.upload(notes)]})
+    assert code == 400 and "notes.txt is not a picture" in text
+    with pytest.raises(urllib.error.HTTPError):
+        browser.get("/files/..%2Fsecret")
+    assert browser.get("/result")[1] == "/"  # nothing analysed yet
 
 
 # ---- self-update -----------------------------------------------------------

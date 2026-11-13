@@ -9,3 +9,5 @@ Python app that reads infrared photos of a tank and reports the share of settled
 - The owner runs the app on Windows. Keep paths, launchers (`install.bat`, `run.bat`) and console output Windows-safe.
 - The app must give a result for any photo. If a detector cannot read something, ask the person on a browser page (see `marking.py`, `placement.py`) instead of failing.
 - Verify detection changes on the photos in `examples/` and on synthetic tanks from `tank_sediment/synthetic.py`.
+- Do not edit `run.bat`. Installed copies update themselves while it is running, and Windows reads a running batch file by position, so a changed file can run stray commands. Put new start-up behaviour in Python (`cli.py`).
+- Double-click use goes through the browser app in `webapp.py`. Every feature the command line gets needs a way to reach it from that page.

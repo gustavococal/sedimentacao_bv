@@ -332,6 +332,8 @@ done.addEventListener('click', async () => {
     const res = await fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({photos: states.map(s => ({index: s.index, cols: s.cols, rows: s.rows, palette: s.palette, lines: s.lines}))})});
     if (!res.ok) throw new Error(await res.text());
+    const reply = await res.json();
+    if (reply.next) { status.textContent = 'Saved. Reading the photos again...'; location.href = reply.next; return; }
     status.textContent = 'Saved. The analysis continues in the terminal. You can close this tab.';
   } catch (err) {
     done.disabled = false; status.className = 'warn';

@@ -58,6 +58,8 @@ done.addEventListener('click', async () => {
     const res = await fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({positions: plan.azimuths()})});
     if (!res.ok) throw new Error(await res.text());
+    const reply = await res.json();
+    if (reply.next) { status.textContent = 'Saved. Building the model...'; location.href = reply.next; return; }
     status.textContent = 'Saved. The analysis is finishing in the terminal. You can close this tab.';
   } catch (err) {
     done.disabled = false;

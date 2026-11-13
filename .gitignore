@@ -4,3 +4,4 @@ __pycache__/
 output/
 tank_report/
 *.egg-info/
+results/
