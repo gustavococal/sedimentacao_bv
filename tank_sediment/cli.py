@@ -38,6 +38,12 @@ def _per_photo(values: list[float] | None, n: int, default, name: str) -> list:
     return values
 
 
+def _version() -> str:
+    from . import __version__
+
+    return f"tank-sediment {__version__}"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tank-sediment",
@@ -45,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("photos", nargs="*", help="infrared photo(s) of the tank, one file per viewpoint. "
                                              "Leave everything out and the app asks for what it needs")
+    p.add_argument("--version", action="version", version=_version())
     p.add_argument("--no-update", action="store_true", help="do not check the Git repository for a newer version")
     tank = p.add_argument_group("tank")
     tank.add_argument("--diameter", type=float, help="tank diameter in metres")
