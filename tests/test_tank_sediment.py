@@ -1,0 +1,460 @@
+"""Tests against synthetic renders with known sediment levels, plus the example photos."""
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from tank_sediment import PhotoOptions, analyse_photo, build_model
+from tank_sediment.cli import main
+from tank_sediment.detect import DetectionError, detect_wall
+from tank_sediment.geometry import (
+    N_BINS,
+    ViewProfile,
+    apply_keystone,
+    column_azimuth,
+    complete_profile,
+    estimate_axis,
+    keystone_matrix,
+    merge_views,
+    view_profile,
+)
+from tank_sediment.imageio import split_panels
+from tank_sediment.placement import _parse_angle, place_in_browser, place_in_terminal, placement_page
+from tank_sediment.registration import match_views, register_views
+from tank_sediment.model3d import TankModel
+from tank_sediment.palette import to_thermal
+from tank_sediment.synthetic import colourise, render_tank
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def measured_fraction(thermal: np.ndarray) -> float:
+    det = detect_wall(thermal)
+    return float(np.median(det.fraction[det.valid]))
+
+
+# ---- detection -------------------------------------------------------------
+
+@pytest.mark.parametrize("level", [0.08, 0.15, 0.25, 0.40, 0.60])
+def test_level_bed_is_recovered(level):
+    assert measured_fraction(render_tank(sediment=level)) == pytest.approx(level, abs=0.015)
+
+
+def test_sediment_hotter_than_liquid():
+    thermal = render_tank(sediment=0.3, liquid_temp=0.55, sediment_temp=0.85)
+    det = detect_wall(thermal)
+    assert det.polarity == -1
+    assert np.median(det.fraction[det.valid]) == pytest.approx(0.3, abs=0.015)
+
+
+def test_noisy_image():
+    assert measured_fraction(render_tank(sediment=0.25, noise=0.05)) == pytest.approx(0.25, abs=0.02)
+
+
+def test_tank_partly_out_of_frame():
+    assert measured_fraction(render_tank(sediment=0.2, yaw_deg=14)) == pytest.approx(0.2, abs=0.015)
+
+
+def test_flat_image_raises():
+    with pytest.raises(DetectionError):
+        detect_wall(np.full((240, 320), 0.5, np.float32))
+
+
+def test_visible_liquid_surface(tmp_path):
+    """With the liquid surface showing, --skip-lines 1 reads the line below it."""
+    thermal = render_tank(sediment=0.2)
+    det = detect_wall(thermal)
+    for x, top, bottom in zip(det.x, det.top, det.bottom):  # cooler vapour space, top 30% of the wall
+        thermal[int(top) : int(top + 0.3 * (bottom - top)), x] -= 0.25
+    path = tmp_path / "vapour.png"
+    cv2.imwrite(str(path), colourise(np.clip(thermal, 0, 1)))
+
+    photo = analyse_photo(path, PhotoOptions(palette="white-hot", skip_lines=1))
+    assert photo.fraction == pytest.approx(0.2, abs=0.02)
+    assert photo.liquid_level == pytest.approx(0.7, abs=0.03)
+    # the model takes the fill height from the photo: sediment is 0.2 / 0.7 of the contents
+    model = build_model([photo], diameter=20, height=10)
+    assert model.fill_height == pytest.approx(7.0, abs=0.3)
+    assert model.summary()["sediment_pct_of_contents"] == pytest.approx(100 * 0.2 / 0.7, abs=3)
+
+
+def test_hand_drawn_lines_override_detection(tmp_path):
+    thermal = render_tank(sediment=0.25)
+    det = detect_wall(thermal)
+    path = tmp_path / "tank.png"
+    cv2.imwrite(str(path), colourise(thermal))
+    # draw the base 10% of the wall height too low: the sediment share must grow to match
+    wall = float(np.median(det.bottom - det.top))
+    cols = det.x[[0, len(det.x) // 2, -1]]
+    # points count from the frame's own corner, and the loader trims flat rows off the top
+    _, top_trim, _, _ = split_panels(cv2.imread(str(path)))[0]
+    low = [(float(x), float(np.interp(x, det.x, det.bottom)) + 0.1 * wall - top_trim) for x in cols]
+    photo = analyse_photo(path, PhotoOptions(palette="white-hot", bottom_line=low))
+    assert "bottom line supplied by user" in photo.panels[0].detection.notes
+    assert photo.fraction == pytest.approx((0.25 + 0.1) / 1.1, abs=0.02)
+
+
+def test_rough_sediment_line_snaps_to_the_step(tmp_path):
+    """Several bands on the wall: the person says which one is the sediment line."""
+    thermal = render_tank(sediment=0.25)
+    det = detect_wall(thermal)
+    path = tmp_path / "tank.png"
+    cv2.imwrite(str(path), colourise(thermal))
+    _, top_trim, _, _ = split_panels(cv2.imread(str(path)))[0]
+    xs = det.x[[0, -1]]
+    rough = [(float(x), float(np.interp(x, det.x, det.interface)) + 5 - top_trim) for x in xs]  # 5 px off
+    photo = analyse_photo(path, PhotoOptions(palette="white-hot", sediment_line=rough))
+    assert "sediment line placed by hand" in " ".join(photo.panels[0].detection.notes)
+    assert photo.fraction == pytest.approx(0.25, abs=0.02)
+
+
+def test_sediment_line_far_from_any_step_is_refused(tmp_path):
+    thermal = render_tank(sediment=0.25)
+    det = detect_wall(thermal)
+    path = tmp_path / "tank.png"
+    cv2.imwrite(str(path), colourise(thermal))
+    _, top_trim, _, _ = split_panels(cv2.imread(str(path)))[0]
+    y = float(np.median(det.top)) + 0.35 * float(np.median(det.bottom - det.top)) - top_trim  # mid-wall, no step there
+    photo = analyse_photo(path, PhotoOptions(palette="white-hot", sediment_line=[(float(det.x[0]), y), (float(det.x[-1]), y)]))
+    assert not photo.ok and "No temperature step" in photo.panels[0].error
+
+
+# ---- geometry --------------------------------------------------------------
+
+def test_keystone_removes_tilt_bias():
+    kw = dict(sediment=0.3, camera_distance=17, vfov_deg=70, pitch_deg=18)
+    raw = render_tank(**kw)
+    matrix, size = keystone_matrix(raw.shape, 18, 70)
+    fixed = apply_keystone(raw, matrix, size)
+    assert measured_fraction(raw) > 0.36  # a tilted camera reads high
+    assert measured_fraction(fixed) == pytest.approx(0.3, abs=0.015)
+
+
+def test_column_azimuth_limits():
+    assert column_azimuth(np.array([0.0]))[0] == pytest.approx(0.0)
+    assert column_azimuth(np.array([1.0]))[0] == pytest.approx(np.pi / 2)
+    # A camera two radii from the axis sees the wall out to acos(1/2) = 60 degrees.
+    assert column_azimuth(np.array([1.0]), 2.0)[0] == pytest.approx(np.radians(60), abs=1e-6)
+
+
+def test_distance_from_tank_proportions():
+    """With both outlines in view, the tank's proportions give the camera distance."""
+    det = detect_wall(render_tank(sediment=0.25, camera_distance=32))  # radius 10 m, so ratio 3.2
+    axis = estimate_axis(det, radius_over_height=1.0)
+    assert axis.method == "both outlines"
+    assert axis.distance_ratio == pytest.approx(3.2, rel=0.15)
+
+
+def test_axis_from_known_distance():
+    thermal = render_tank(sediment=0.2, yaw_deg=14)  # right outline is out of frame
+    axis = estimate_axis(detect_wall(thermal), radius_over_height=1.0, distance_ratio=3.2)
+    # true outline spans columns 208 to 513, so the axis sits near 355 with radius 150
+    assert axis.centre_x == pytest.approx(355, abs=12)
+    assert axis.radius_px == pytest.approx(150, abs=10)
+
+
+def test_uneven_bed_from_three_sides():
+    """Photos from three sides rebuild a tilted bed at the right place on the wall."""
+    def bed(phi):
+        return 0.25 + 0.08 * np.cos(phi - np.radians(40))
+
+    profiles = []
+    for azimuth in (0, 120, 240):
+        thermal = render_tank(sediment=bed, camera_azimuth_deg=azimuth)
+        det = detect_wall(thermal)
+        axis = estimate_axis(det, radius_over_height=1.0, distance_ratio=3.2)
+        profiles.append(view_profile(det, axis, azimuth, 3.2))
+    fraction, measured = complete_profile(merge_views(profiles))
+    truth = bed(np.radians(np.arange(N_BINS)))
+    assert measured.sum() > 250
+    assert np.abs(fraction - truth)[measured].max() < 0.03
+    assert fraction.mean() == pytest.approx(0.25, abs=0.01)
+
+
+def test_unseen_wall_takes_the_measured_mean():
+    fraction = np.full(N_BINS, np.nan)
+    fraction[100:160] = 0.3
+    full, measured = complete_profile(ViewProfile(fraction, np.where(np.isnan(fraction), 0.0, 1.0)))
+    assert measured.sum() == 60
+    assert full == pytest.approx(np.full(N_BINS, 0.3), abs=1e-6)
+
+
+# ---- working out where each photo was taken --------------------------------
+
+def relative_profile(azimuth, **kw):
+    """Wall profile of a synthetic photo, with angles relative to its own camera."""
+    thermal = render_tank(camera_azimuth_deg=azimuth, **kw)
+    det = detect_wall(thermal)
+    axis = estimate_axis(det, radius_over_height=1.0)
+    return view_profile(det, axis, 0.0, axis.distance_ratio, thermal=thermal)
+
+
+def save_photo(path, azimuth, **kw):
+    cv2.imwrite(str(path), colourise(render_tank(camera_azimuth_deg=azimuth, **kw)))
+    return path
+
+
+PATTERNED = dict(sediment=0.25, wall_pattern=0.06, pattern_seed=6)
+
+
+@pytest.mark.parametrize("truth", [(0, 40), (0, -55), (0, 60, 120), (0, 50, 100, 150, 200, 250, 300)])
+def test_photos_of_a_patterned_wall_are_matched(truth):
+    reg = register_views([relative_profile(a, **PATTERNED) for a in truth])
+    assert reg.complete
+    for found, true in zip(reg.azimuths, truth):
+        assert abs((found - true + 180) % 360 - 180) <= 4
+
+
+def test_repeating_seams_are_not_trusted():
+    """Evenly spaced seams fit at many positions, so the matcher must decline."""
+    reg = register_views([relative_profile(a, sediment=0.25) for a in (0, 50)])
+    assert reg.azimuths == [0.0, None]
+    assert reg.hints[1] is not None  # a guess is still offered for a person to check
+
+
+def test_opposite_sides_are_not_matched():
+    reg = register_views([relative_profile(a, **PATTERNED) for a in (0, 180)])
+    assert reg.azimuths == [0.0, None]
+
+
+def test_sediment_line_rules_out_conflicting_positions():
+    """A position where two photos disagree on the sediment height cannot be right."""
+    def bed(phi):
+        return 0.25 + 0.08 * np.cos(phi - 0.7)
+
+    a, b = (relative_profile(az, sediment=bed, wall_pattern=0.06, pattern_seed=2) for az in (0, 60))
+    match = match_views(a, b)
+    assert match.confident and abs(match.offset_deg - 60) <= 4
+    assert match.sediment_gap < 0.02
+
+
+def test_example_photos_need_a_person():
+    close = analyse_photo(EXAMPLES / "tank_view2_montage.webp", diameter=18, height=9)
+    distant = analyse_photo(EXAMPLES / "tank_view1_montage.webp", diameter=18, height=9)
+    reg = register_views([close.profile, distant.profile])
+    assert not reg.complete
+    assert reg.matches[1] is not None and not reg.matches[1].confident
+
+
+@pytest.mark.parametrize("text, angle", [("90", 90), ("-45", -45), ("45 left", -45), ("30r", 30),
+                                          ("120 right", 120), ("opposite", 180), ("12.5°", 12.5)])
+def test_typed_angles(text, angle):
+    assert _parse_angle(text) == pytest.approx(angle)
+
+
+def test_unreadable_angle():
+    assert _parse_angle("round the back") is None
+    assert _parse_angle("900") is None
+
+
+def three_photos(tmp_path):
+    return [analyse_photo(save_photo(tmp_path / f"p{a}.png", a, sediment=0.25), diameter=20, height=10)
+            for a in (0, 90, 180)]
+
+
+def test_terminal_placement(tmp_path):
+    photos = three_photos(tmp_path)
+    answers = iter(["45 left", "somewhere", "180"])
+    said = []
+    positions = place_in_terminal(photos, None, ask=lambda prompt: next(answers), say=said.append)
+    assert positions == {0: 0.0, 1: -45.0, 2: 180.0}
+    assert any("Type a number" in line for line in said)  # the unreadable answer was asked again
+
+
+def test_browser_placement_round_trip(tmp_path):
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+
+    photos = three_photos(tmp_path)
+    ready = threading.Event()
+    box = {}
+
+    def run():
+        box["positions"] = place_in_browser(photos, None, open_browser=False,
+                                            on_ready=lambda url: (box.update(url=url), ready.set()))
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    assert ready.wait(10)
+
+    page = urllib.request.urlopen(box["url"]).read().decode()
+    assert "Where was each photo taken?" in page and "p90.png" in page
+
+    def post(payload):
+        req = urllib.request.Request(box["url"] + "submit", data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+        return urllib.request.urlopen(req).status
+
+    with pytest.raises(urllib.error.HTTPError):  # one photo missing
+        post({"positions": [{"index": 0, "azimuth": 0}]})
+    assert worker.is_alive()
+    good = [{"index": 0, "azimuth": 0}, {"index": 1, "azimuth": 85}, {"index": 2, "azimuth": -170}]
+    assert post({"positions": good}) == 200
+    worker.join(10)
+    assert box["positions"] == {0: 0.0, 1: 85.0, 2: -170.0}
+
+
+def test_placement_page_flags_unmatched_photos(tmp_path):
+    photos = three_photos(tmp_path)
+    reg = register_views([p.profile for p in photos])
+    page = placement_page(photos, reg)
+    assert '"placed": false' in page and "Reference photo" in page
+
+
+def test_cli_stops_when_positions_are_unknown(tmp_path, capsys):
+    """No match and no one to ask: stop, and say how to supply the positions."""
+    a = save_photo(tmp_path / "a.png", 0, sediment=0.25)
+    b = save_photo(tmp_path / "b.png", 90, sediment=0.25)
+    code = main([str(a), str(b), "--diameter", "20", "--height", "10", "--out", str(tmp_path / "out")])
+    assert code == 3
+    assert "--place browser" in capsys.readouterr().err
+    assert not (tmp_path / "out" / "report.html").exists()
+
+
+def test_cli_uses_matched_positions(tmp_path):
+    import json
+
+    a = save_photo(tmp_path / "a.png", 0, **PATTERNED)
+    b = save_photo(tmp_path / "b.png", 60, **PATTERNED)
+    out = tmp_path / "out"
+    assert main([str(a), str(b), "--diameter", "20", "--height", "10", "--out", str(out)]) == 0
+    photos = json.loads((out / "results.json").read_text())["photos"]
+    assert photos[1]["camera_azimuth_deg"] == pytest.approx(60, abs=4)
+    assert photos[1]["camera_azimuth_source"] == "matched from the wall pattern"
+    assert "Camera positions" in (out / "report.html").read_text()
+
+
+def test_cli_asks_in_the_terminal(tmp_path, monkeypatch):
+    import json
+
+    a = save_photo(tmp_path / "a.png", 0, sediment=0.25)
+    b = save_photo(tmp_path / "b.png", 90, sediment=0.25)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "90")
+    out = tmp_path / "out"
+    code = main([str(a), str(b), "--diameter", "20", "--height", "10", "--place", "terminal", "--out", str(out)])
+    assert code == 0
+    photos = json.loads((out / "results.json").read_text())["photos"]
+    assert photos[1]["camera_azimuth_deg"] == 90
+    assert photos[1]["camera_azimuth_source"] == "placed by hand"
+    assert json.loads((out / "results.json").read_text())["tank"]["wall_measured_deg"] > 150
+
+
+# ---- palettes and montages -------------------------------------------------
+
+@pytest.mark.parametrize("palette", ["white-hot", "black-hot", "rainbow", "jet", "lava", "ironbow"])
+def test_palette_round_trip(palette):
+    thermal = render_tank(sediment=0.25, noise=0.0)
+    recovered, info = to_thermal(colourise(thermal, palette))
+    assert info["palette"] == palette
+    assert np.abs(recovered - thermal).mean() < 0.02
+
+
+def test_montage_is_split_into_frames():
+    frame = colourise(render_tank(width=200, height=150))
+    gutter = np.full((150, 6, 3), 255, np.uint8)
+    montage = np.hstack([gutter, frame, gutter, frame, gutter, frame, gutter])
+    montage = cv2.copyMakeBorder(montage, 10, 10, 0, 0, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+    boxes = split_panels(montage)
+    assert len(boxes) == 3
+    assert all(x1 - x0 == 200 and y1 - y0 == 150 for x0, y0, x1, y1 in boxes)
+
+
+def test_montage_with_thin_dark_gutters():
+    """Small exports have gutters a pixel or two wide, in the colour of the sky."""
+    frame = colourise(render_tank(width=130, height=110))
+    gutter = np.zeros((110, 2, 3), np.uint8)
+    montage = np.hstack([frame, gutter, frame, gutter, frame, gutter, frame])
+    boxes = split_panels(montage)
+    assert len(boxes) == 4
+    assert all(abs((x1 - x0) - 130) <= 3 for x0, _, x1, _ in boxes)
+
+
+def test_greyscale_polarity_follows_the_colour_frames(tmp_path):
+    """With no cold sky to go by, a colour frame says which grey frame is white-hot."""
+    thermal = render_tank(sediment=0.25, sky_temp=0.55, ground_temp=0.2)
+    gutter = np.full((thermal.shape[0], 6, 3), 255, np.uint8)
+    montage = np.hstack([gutter] + [f for pal in ("white-hot", "black-hot", "lava") for f in (colourise(thermal, pal), gutter)])
+    path = tmp_path / "montage.png"
+    cv2.imwrite(str(path), montage)
+    photo = analyse_photo(path)
+    assert [p.palette["palette"] for p in photo.panels] == ["white-hot", "black-hot", "lava"]
+
+
+def test_plain_photo_is_one_frame():
+    assert len(split_panels(colourise(render_tank()))) == 1
+
+
+# ---- tank model ------------------------------------------------------------
+
+def test_level_bed_volume():
+    model = TankModel(diameter=20, height=10, fill_height=10,
+                      wall_height=np.full(N_BINS, 2.5), measured=np.ones(N_BINS, bool))
+    s = model.summary()
+    assert s["sediment_volume_m3"] == pytest.approx(np.pi * 100 * 2.5, rel=1e-3)
+    assert s["sediment_pct_of_contents"] == pytest.approx(25.0, abs=0.1)
+    assert s["liquid_pct_of_contents"] == pytest.approx(75.0, abs=0.1)
+
+
+def test_tilted_bed_volume_matches_mean_wall_height():
+    wall = 2.0 + 1.0 * np.cos(np.radians(np.arange(N_BINS)))
+    model = TankModel(diameter=20, height=10, fill_height=10, wall_height=wall, measured=np.ones(N_BINS, bool))
+    assert model.sediment_volume == pytest.approx(np.pi * 100 * 2.0, rel=5e-3)
+    # the bed is a tilted plane: full height at angle 0, lowest opposite
+    assert model.bed_height(10.0, 0.0) == pytest.approx(3.0, abs=0.01)
+    assert model.bed_height(0.0, 0.0) == pytest.approx(2.0, abs=0.01)
+
+
+def test_partial_fill_changes_the_share():
+    model = TankModel(diameter=20, height=10, fill_height=5,
+                      wall_height=np.full(N_BINS, 2.5), measured=np.ones(N_BINS, bool))
+    assert model.summary()["sediment_pct_of_contents"] == pytest.approx(50.0, abs=0.1)
+
+
+def test_meshes_are_well_formed(tmp_path):
+    wall = 2.0 + 0.5 * np.sin(np.radians(np.arange(N_BINS)))
+    model = TankModel(diameter=12, height=8, fill_height=7, wall_height=wall, measured=np.ones(N_BINS, bool))
+    for mesh in model.meshes():
+        assert mesh.faces.min() >= 0 and mesh.faces.max() < len(mesh.vertices)
+        assert np.isfinite(mesh.vertices).all()
+    model.write_obj(tmp_path / "tank.obj")
+    text = (tmp_path / "tank.obj").read_text()
+    assert "o sediment" in text and "o liquid" in text and "o shell" in text
+
+
+# ---- end to end ------------------------------------------------------------
+
+def test_cli_writes_report(tmp_path):
+    photo = tmp_path / "tank.png"
+    cv2.imwrite(str(photo), colourise(render_tank(sediment=0.25), "lava"))
+    out = tmp_path / "out"
+    code = main([str(photo), "--diameter", "20", "--height", "10", "--distance", "22", "--out", str(out)])
+    assert code == 0
+    for name in ("report.html", "results.json", "tank_model.obj", "tank_model.html", "overlay_1_tank.png"):
+        assert (out / name).stat().st_size > 0
+    import json
+
+    tank = json.loads((out / "results.json").read_text())["tank"]
+    assert tank["sediment_pct_of_contents"] == pytest.approx(25.0, abs=1.5)
+
+
+@pytest.mark.parametrize("name, expected", [("tank_view1_montage.webp", 0.216), ("tank_view2_montage.webp", 0.279)])
+def test_example_photos(name, expected):
+    """The four palettes of each example show one scene, so they must agree."""
+    photo = analyse_photo(EXAMPLES / name)
+    values = [p.fraction for p in photo.panels]
+    assert all(p.ok for p in photo.panels)
+    assert [p.palette["palette"] for p in photo.panels] == ["white-hot", "black-hot", "rainbow", "lava"]
+    assert max(values) - min(values) < 0.02
+    assert photo.fraction == pytest.approx(expected, abs=0.015)
+
+
+def test_build_model_from_example():
+    photo = analyse_photo(EXAMPLES / "tank_view1_montage.webp", diameter=18, height=9)
+    model = build_model([photo], diameter=18, height=9)
+    s = model.summary()
+    assert 18 < s["sediment_pct_of_contents"] < 25
+    assert s["sediment_pct_of_contents"] + s["liquid_pct_of_contents"] == pytest.approx(100, abs=0.11)

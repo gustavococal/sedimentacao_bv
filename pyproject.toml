@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tank-sediment"
+version = "0.1.0"
+description = "Measure settled sediment in a cylindrical tank from infrared photos and build a 3D model"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "opencv-python-headless>=4.8",
+    "plotly>=5.18",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+tank-sediment = "tank_sediment.cli:main"
+
+[tool.setuptools]
+packages = ["tank_sediment"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
