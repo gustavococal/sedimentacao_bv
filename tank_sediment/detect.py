@@ -319,11 +319,14 @@ def _trace_line(
     return xa, xb, path.astype(float), s
 
 
-def _snap_to_step(D: np.ndarray, xs: np.ndarray, rough: np.ndarray, band: int, tau: float) -> tuple[np.ndarray, int]:
+def _snap_to_step(
+    D: np.ndarray, xs: np.ndarray, rough: np.ndarray, band: int, tau: float
+) -> tuple[np.ndarray, int, bool]:
     """Move a rough hand-drawn line onto the strongest temperature step near it.
 
-    Returns (y per column, polarity). Columns with no clear step nearby keep
-    the hand-drawn height, and the line is smoothed along the wall.
+    Returns (y per column, polarity, snapped). Columns with no clear step
+    nearby keep the hand-drawn height. If hardly any column has a step, the
+    line stays exactly as drawn and `snapped` is False.
     """
     h = D.shape[0]
     lo = np.clip(np.round(rough).astype(int) - band, 1, h - 2)
@@ -335,13 +338,10 @@ def _snap_to_step(D: np.ndarray, xs: np.ndarray, rough: np.ndarray, band: int, t
     polarity = 1 if signed.sum() >= 0 else -1
     strong = (polarity * signed) >= tau
     if strong.sum() < 0.2 * len(xs):
-        raise DetectionError(
-            "No temperature step lies near the sediment line you drew. Move the points onto the step, "
-            "or lower --min-contrast."
-        )
+        return rough.astype(float), polarity, False
     y = np.where(strong, peaks.astype(float), rough)
     y = _running_median(y, max(5, int(0.08 * len(xs))))
-    return _moving_average(y, max(3, int(0.04 * len(xs)))), polarity
+    return _moving_average(y, max(3, int(0.04 * len(xs)))), polarity, True
 
 
 def _find_bottom(
@@ -468,8 +468,11 @@ def _detect_with_hand_line(
         raise DetectionError("Draw the sediment line from one side of the tank wall to the other (two points at least).")
     xs = np.arange(xa, xb + 1)
     rough = np.interp(xs, pts[:, 0], pts[:, 1]) if len(pts) > 1 else np.full(len(xs), pts[0, 1])
-    interface, polarity = _snap_to_step(D, xs, rough, max(4, int(round(0.06 * h))), tau)
-    notes.append("sediment line placed by hand, snapped to the nearest temperature step")
+    interface, polarity, snapped = _snap_to_step(D, xs, rough, max(4, int(round(0.06 * h))), tau)
+    if snapped:
+        notes.append("sediment line placed by hand, snapped to the nearest temperature step")
+    else:
+        notes.append("sediment line placed by hand. No temperature step lies near it, so it is used exactly as drawn")
 
     top0 = None
     if p.top_line:

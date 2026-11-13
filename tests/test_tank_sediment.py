@@ -20,7 +20,10 @@ from tank_sediment.geometry import (
     merge_views,
     view_profile,
 )
-from tank_sediment.imageio import split_panels
+from tank_sediment.analysis import needs_help
+from tank_sediment.imageio import grid_boxes, load_panels, split_panels
+from tank_sediment.marking import apply_marks, mark_in_browser, marking_page, parse_marks
+from tank_sediment.update import pull_updates
 from tank_sediment.placement import _parse_angle, place_in_browser, place_in_terminal, placement_page
 from tank_sediment.registration import match_views, register_views
 from tank_sediment.model3d import TankModel
@@ -110,15 +113,20 @@ def test_rough_sediment_line_snaps_to_the_step(tmp_path):
     assert photo.fraction == pytest.approx(0.25, abs=0.02)
 
 
-def test_sediment_line_far_from_any_step_is_refused(tmp_path):
+def test_sediment_line_with_no_step_nearby_is_used_as_drawn(tmp_path):
+    """The app still answers: a line drawn where no step lies is taken at face value."""
     thermal = render_tank(sediment=0.25)
     det = detect_wall(thermal)
     path = tmp_path / "tank.png"
     cv2.imwrite(str(path), colourise(thermal))
     _, top_trim, _, _ = split_panels(cv2.imread(str(path)))[0]
-    y = float(np.median(det.top)) + 0.35 * float(np.median(det.bottom - det.top)) - top_trim  # mid-wall, no step there
-    photo = analyse_photo(path, PhotoOptions(palette="white-hot", sediment_line=[(float(det.x[0]), y), (float(det.x[-1]), y)]))
-    assert not photo.ok and "No temperature step" in photo.panels[0].error
+    ends = det.x[[0, -1]]
+    rim = [(float(x), float(np.interp(x, det.x, det.top)) - top_trim) for x in ends]
+    foot = [(float(x), float(np.interp(x, det.x, det.bottom)) - top_trim) for x in ends]
+    drawn = [(x, fy - 0.60 * (fy - ry)) for (x, ry), (_, fy) in zip(rim, foot)]  # 60% up the wall, no step there
+    photo = analyse_photo(path, PhotoOptions(palette="white-hot", top_line=rim, bottom_line=foot, sediment_line=drawn))
+    assert photo.ok and "used exactly as drawn" in " ".join(photo.panels[0].detection.notes)
+    assert photo.fraction == pytest.approx(0.60, abs=0.03)
 
 
 # ---- geometry --------------------------------------------------------------
@@ -458,3 +466,200 @@ def test_build_model_from_example():
     s = model.summary()
     assert 18 < s["sediment_pct_of_contents"] < 25
     assert s["sediment_pct_of_contents"] + s["liquid_pct_of_contents"] == pytest.approx(100, abs=0.11)
+
+
+# ---- asking for what the app cannot work out --------------------------------
+
+def busy_montage(tmp_path, frames=3):
+    """A montage the automatic splitter cannot split: frames touch, with no gutter."""
+    thermal = render_tank(width=200, height=150, sediment=0.25)
+    path = tmp_path / "montage.png"
+    cv2.imwrite(str(path), np.hstack([colourise(thermal, pal) for pal in ("white-hot", "lava", "rainbow")[:frames]]))
+    return path, thermal
+
+
+def test_grid_given_by_the_person_splits_the_file(tmp_path):
+    path, _ = busy_montage(tmp_path)
+    assert len(load_panels(path)) == 1  # the app alone sees one picture
+    panels = load_panels(path, grid=(3, 1))
+    assert [p.image.shape[1] for p in panels] == [200, 200, 200]
+
+
+def test_grid_boxes_drop_gutter_strips():
+    frame = colourise(render_tank(width=200, height=150))
+    gutter = np.full((150, 6, 3), 255, np.uint8)
+    montage = np.hstack([frame, gutter, frame])  # 406 wide: each equal cell holds half the gutter
+    boxes = [b for b, _ in grid_boxes(montage, 2, 1)]
+    assert boxes[0][2] <= 200 and boxes[1][0] >= 206
+
+
+def test_unreadable_file_is_flagged_and_marks_fix_it(tmp_path):
+    path, thermal = busy_montage(tmp_path)
+    photo = analyse_photo(path)
+    assert needs_help(photo)  # three palettes read as one picture
+
+    det = detect_wall(thermal)
+    cols = det.x[[0, len(det.x) // 2, -1]]
+    line = lambda ys, shift=0.0: [(float(x), float(np.interp(x, det.x, ys)) + shift) for x in cols]
+    marks = {"grid": (3, 1), "palette": "auto", "top": line(det.top), "base": line(det.bottom),
+             "sediment": line(det.interface, 4.0)}
+    fixed = analyse_photo(path, apply_marks(PhotoOptions(), marks))
+    assert [p.palette["palette"] for p in fixed.panels] == ["white-hot", "lava", "rainbow"]
+    assert all(p.ok for p in fixed.panels)
+    assert fixed.fraction == pytest.approx(0.25, abs=0.02)
+    assert not needs_help(fixed)
+
+
+def test_good_photo_needs_no_help():
+    assert needs_help(analyse_photo(EXAMPLES / "tank_view1_montage.webp")) == []
+    assert needs_help(analyse_photo(EXAMPLES / "tank_view2_montage.webp")) == []
+
+
+def test_example_with_buildings_behind_the_tank_is_flagged():
+    assert needs_help(analyse_photo(EXAMPLES / "caldo_clarificado_example.png"))
+
+
+def test_parse_marks_rejects_bad_answers():
+    good = {"photos": [{"index": 0, "cols": 4, "rows": 1, "palette": "auto",
+                        "lines": {"top": [[1, 2]], "sediment": [[5, 9], [1, 9]], "base": []}}]}
+    parsed = parse_marks(good, {0})
+    assert parsed[0]["grid"] == (4, 1) and parsed[0]["sediment"] == [(1.0, 9.0), (5.0, 9.0)]
+    with pytest.raises(ValueError):
+        parse_marks({"photos": [dict(good["photos"][0], cols=0)]}, {0})
+    with pytest.raises(ValueError):
+        parse_marks({"photos": [dict(good["photos"][0], palette="sepia")]}, {0})
+    with pytest.raises(ValueError):
+        parse_marks(good, {0, 1})
+
+
+def post_when_open(monkeypatch, payload_for):
+    """Stand in for the person: when the app opens a page, post an answer to it."""
+    import json
+    import threading
+    import urllib.request
+
+    def fake_open(url):
+        def answer():
+            page = urllib.request.urlopen(url).read().decode()
+            req = urllib.request.Request(url + "submit", data=json.dumps(payload_for(page)).encode(),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req)
+
+        threading.Thread(target=answer, daemon=True).start()
+        return True
+
+    monkeypatch.setattr("tank_sediment.webform.webbrowser.open", fake_open)
+
+
+def test_marking_page_round_trip(tmp_path, monkeypatch):
+    path, _ = busy_montage(tmp_path)
+    photo = analyse_photo(path)
+    seen = {}
+
+    def payload(page):
+        seen["page"] = page
+        return {"photos": [{"index": 0, "cols": 3, "rows": 1, "palette": "auto",
+                            "lines": {"top": [], "sediment": [], "base": []}}]}
+
+    post_when_open(monkeypatch, payload)
+    marks = mark_in_browser([photo], {0: ["test"]})
+    assert marks[0]["grid"] == (3, 1)
+    assert "How many pictures are in this file?" in seen["page"] and "montage.png" in seen["page"]
+
+
+def test_cli_asks_for_marks_and_then_reads_the_file(tmp_path, monkeypatch):
+    import json
+
+    path, thermal = busy_montage(tmp_path)
+    det = detect_wall(thermal)
+    cols = det.x[[0, len(det.x) // 2, -1]]
+    pts = lambda ys, shift=0.0: [[float(x), float(np.interp(x, det.x, ys)) + shift] for x in cols]
+    post_when_open(monkeypatch, lambda page: {"photos": [{
+        "index": 0, "cols": 3, "rows": 1, "palette": "auto",
+        "lines": {"top": pts(det.top), "sediment": pts(det.interface, -3.0), "base": pts(det.bottom)}}]})
+    out = tmp_path / "out"
+    code = main([str(path), "--diameter", "20", "--height", "10", "--out", str(out)], interactive=True)
+    assert code == 0
+    result = json.loads((out / "results.json").read_text())
+    assert len(result["photos"][0]["frames"]) == 3
+    assert result["tank"]["sediment_pct_of_contents"] == pytest.approx(25.0, abs=2.0)
+
+
+def test_cli_asks_for_missing_tank_size(tmp_path, monkeypatch):
+    import json
+
+    photo = tmp_path / "tank.png"
+    cv2.imwrite(str(photo), colourise(render_tank(sediment=0.25)))
+    answers = iter([str(photo), "", "twenty", "20", "10"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    out = tmp_path / "out"
+    assert main(["--out", str(out), "--mark", "never"], interactive=True) == 0
+    tank = json.loads((out / "results.json").read_text())["tank"]
+    assert (tank["diameter_m"], tank["shell_height_m"]) == (20, 10)
+
+
+def test_cli_without_arguments_and_no_one_to_ask(capsys):
+    with pytest.raises(SystemExit):
+        main([], interactive=False)
+    assert "missing photos" in capsys.readouterr().err
+
+
+# ---- self-update -----------------------------------------------------------
+
+def git(cwd, *args):
+    import subprocess
+
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": __import__("os").environ["PATH"]}
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+
+@pytest.fixture
+def repos(tmp_path):
+    """A shared repository, the developer's clone and the user's clone."""
+    origin, dev, user = tmp_path / "origin.git", tmp_path / "dev", tmp_path / "user"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    git(tmp_path, "clone", "-q", str(origin), str(dev))
+    (dev / "requirements.txt").write_text("numpy\n")
+    (dev / "app.py").write_text("print(1)\n")
+    git(dev, "add", "-A")
+    git(dev, "commit", "-q", "-m", "first version")
+    git(dev, "push", "-q", "-u", "origin", "HEAD:main")
+    git(tmp_path, "clone", "-q", str(origin), str(user))
+    return dev, user
+
+
+def publish(dev, name, text, message):
+    (dev / name).write_text(text)
+    git(dev, "add", "-A")
+    git(dev, "commit", "-q", "-m", message)
+    git(dev, "push", "-q", "origin", "HEAD:main")
+
+
+def test_update_pulls_new_commits(repos):
+    dev, user = repos
+    assert pull_updates(user)["status"] == "current"
+    publish(dev, "app.py", "print(2)\n", "read thin gutters")
+    publish(dev, "requirements.txt", "numpy\nplotly\n", "add plotly")
+    result = pull_updates(user)
+    assert result["status"] == "updated"
+    assert result["summary"] == ["add plotly", "read thin gutters"]
+    assert result["requirements_changed"]
+    assert (user / "app.py").read_text() == "print(2)\n"
+    assert pull_updates(user)["status"] == "current"
+
+
+def test_update_leaves_local_edits_alone(repos):
+    dev, user = repos
+    (user / "app.py").write_text("print('my edit')\n")
+    publish(dev, "app.py", "print(2)\n", "new version")
+    result = pull_updates(user)
+    assert result["status"] == "skipped" and "edited" in result["reason"]
+    assert (user / "app.py").read_text() == "print('my edit')\n"
+
+
+def test_update_skips_a_plain_folder_and_an_unreachable_repository(repos, tmp_path):
+    dev, user = repos
+    assert pull_updates(tmp_path)["status"] == "skipped"  # not a clone
+    git(user, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    assert pull_updates(user)["status"] == "skipped"  # remote gone: the app must still start

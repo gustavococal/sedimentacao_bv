@@ -9,13 +9,11 @@ covers machines with no browser.
 from __future__ import annotations
 
 import json
-import threading
-import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
 from .plan import PLAN_CSS, PLAN_JS, plan_data
 from .registration import Registration
+from .webform import serve_form
 
 _PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -123,66 +121,15 @@ def place_in_browser(
     Returns {photo index: camera angle in degrees}. Blocks until the page is
     submitted. Ctrl+C cancels.
     """
-    page = placement_page(photos, registration).encode("utf-8")
     valid = {i for i, p in enumerate(photos) if p.ok}
-    result: dict[int, float] = {}
-    submitted = threading.Event()
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args) -> None:  # keep the terminal quiet
-            pass
+    def parse(body) -> dict[int, float]:
+        positions = {int(p["index"]): float(p["azimuth"]) for p in body["positions"]}
+        if set(positions) != valid or not all(-360 <= a <= 360 for a in positions.values()):
+            raise ValueError("positions do not match the photos")
+        return positions
 
-        def _send(self, code: int, body: bytes, kind: str) -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_GET(self) -> None:
-            if self.path.split("?")[0] in ("/", "/index.html"):
-                self._send(200, page, "text/html; charset=utf-8")
-            else:
-                self._send(404, b"not found", "text/plain")
-
-        def do_POST(self) -> None:
-            if self.path != "/submit":
-                self._send(404, b"not found", "text/plain")
-                return
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if length > 100_000:
-                    raise ValueError("request too large")
-                body = json.loads(self.rfile.read(length))
-                positions = {int(p["index"]): float(p["azimuth"]) for p in body["positions"]}
-                if set(positions) != valid or not all(-360 <= a <= 360 for a in positions.values()):
-                    raise ValueError("positions do not match the photos")
-            except (ValueError, KeyError, TypeError) as exc:
-                self._send(400, str(exc).encode(), "text/plain")
-                return
-            result.update(positions)
-            self._send(200, b'{"ok": true}', "application/json")
-            submitted.set()
-
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        if on_ready:
-            on_ready(url)
-        if open_browser:
-            try:
-                webbrowser.open(url)
-            except Exception:  # no browser on this machine: the printed address still works
-                pass
-        while not submitted.wait(0.25):
-            pass
-    finally:
-        server.shutdown()
-        server.server_close()
-    return result
+    return serve_form(placement_page(photos, registration), parse, port, open_browser, on_ready)
 
 
 def _parse_angle(text: str) -> float | None:

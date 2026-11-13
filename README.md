@@ -5,10 +5,31 @@ Reads infrared photos of a vertical cylindrical tank, traces the line between se
 ## Install
 
 ```bash
+git clone https://github.com/dhwmyvk9tb-bit/tank-sediment.git
+cd tank-sediment
 pip install -r requirements.txt
 ```
 
 Python 3.10 or newer. The three dependencies are NumPy, OpenCV and Plotly.
+
+**Windows:** after the clone, double-click `install.bat` once. From then on, drag your photos onto `run.bat`, or double-click it and type the photo paths. The app asks for the tank size, asks for anything it cannot read, and opens the report in your browser.
+
+## Updates
+
+A copy made with `git clone` updates itself. Each start, the app asks the repository for newer commits, pulls them, installs new requirements if the list changed, and restarts on the new code. It skips the update, and starts as usual, if there is no network, if Git is missing, or if you edited files in the folder. `--no-update` turns the check off for one run.
+
+A copy unpacked from a zip has no Git folder and cannot update itself.
+
+## If the app cannot read a photo
+
+The app asks. It opens a page in your browser with two questions for each photo it does not trust:
+
+1. **How many pictures are in this file?** Thermal exports often place one scene side by side in several palettes. Set the count across and down until the yellow lines fall between the pictures.
+2. **Where are the tank's limits?** On the first picture, click along the rim, along the sediment line and along the base. Drag a point to move it.
+
+Press "Use these marks" and the analysis goes on with your answers. The app snaps your sediment line to the nearest temperature step. If no step lies near it, the app uses the line as you drew it, so you get a result either way.
+
+The app asks on its own if a file gives no reading, if the pictures in a file disagree by more than 3 points, or if it is unsure where the rim or base is. `--mark always` opens the page for every photo, and `--mark never` turns it off.
 
 ## Run it
 
@@ -91,13 +112,16 @@ The example files are montages of one frame in four palettes. The app splits a m
 | `--crop x0,y0,x1,y1` | Analyse one box of each file, to cut away scale bars or logos |
 | `--min-contrast` | Smallest temperature step treated as a line, as a share of the image range. Default 0.08 |
 | `--skip-lines N` | Thermal lines above the sediment line to ignore. Use 1 if the liquid surface shows on the wall. The app then reads the fill height from that line |
+| `--mark` | `auto` (ask on a browser page only for photos the app cannot read), `always`, `never` |
+| `--no-update` | Skip the check for a newer version |
+| `--open-report` | Open the report in the browser at the end |
 | `--sediment-line` | Rough sediment line, from one side of the wall to the other, as `"x,y;x,y"`. The app snaps it to the nearest temperature step. Use it when the wall shows several bands |
 | `--top-line`, `--bottom-line` | Shell top or base as `"x,y;x,y;x,y"` for photos where detection misses them, for example when buildings and pipes sit behind the rim instead of sky |
 | `--plotly-cdn` | Smaller HTML files that need a connection to open |
 
-## Photos the automatic detector cannot read
+## Giving the limits on the command line
 
-The detector looks for sky behind the rim, one clear temperature step on the wall, and the tank base. A tank in a plant, with pipes and buildings behind it and several bands on the wall, can defeat all three. For such a photo, draw the lines yourself. All coordinates are pixels of the frame, counted from its top-left corner. The run prints each frame's position in the file (`x 134-267, y 0-111`). In Paint, subtract that corner from the pixel position Paint shows. A montage's frames show one scene, so one set of points fits every frame.
+The detector looks for sky behind the rim, one clear temperature step on the wall, and the tank base. A tank in a plant, with pipes and buildings behind it and several bands on the wall, can defeat all three. The marking page above is the easy route. For scripts and scheduled jobs, pass the same lines as options. All coordinates are pixels of the frame, counted from its top-left corner. The run prints each frame's position in the file (`x 134-267, y 0-111`). In Paint, subtract that corner from the pixel position Paint shows. A montage's frames show one scene, so one set of points fits every frame.
 
 ```powershell
 python -m tank_sediment caldo_clarificado.png --diameter 18 --height 9 `

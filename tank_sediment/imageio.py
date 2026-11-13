@@ -17,6 +17,7 @@ class Panel:
     box: tuple[int, int, int, int]  # x0, y0, x1, y1 in the source file
     scale: float  # working pixels per source pixel
     index: int = 0
+    hand_offset: tuple[int, int] = (0, 0)  # shift of hand-marked points: grid cell corner to frame corner
 
 
 def load_image(path: str | Path) -> np.ndarray:
@@ -143,6 +144,39 @@ def split_panels(img: np.ndarray, min_fraction: float = 0.12) -> list[tuple[int,
     return [(x0, y0, x1 + 1, y1) for x0, x1 in col_runs]
 
 
+def grid_cells(shape: tuple[int, int], cols: int, rows: int) -> list[tuple[int, int, int, int]]:
+    """Equal cells of a file that holds cols x rows pictures, row by row."""
+    h, w = shape[:2]
+    xs = [round(k * w / cols) for k in range(cols + 1)]
+    ys = [round(k * h / rows) for k in range(rows + 1)]
+    return [(xs[c], ys[r], xs[c + 1], ys[r + 1]) for r in range(rows) for c in range(cols)]
+
+
+def grid_boxes(img: np.ndarray, cols: int, rows: int) -> list[tuple[tuple[int, int, int, int], tuple[int, int]]]:
+    """Frames of a file whose picture count the person gave.
+
+    Each equal cell is tightened to drop the gutter strips at its edges.
+    Returns (frame box, shift from the cell's corner to the frame's corner).
+    """
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    out = []
+    for x0, y0, x1, y1 in grid_cells(img.shape, cols, rows):
+        cell = gray[y0:y1, x0:x1]
+        flat_c, flat_r = _flat_lines(cell, axis=0), _flat_lines(cell, axis=1)
+        limit_c, limit_r = max(1, int(0.06 * cell.shape[1])), max(1, int(0.06 * cell.shape[0]))
+        left = right = top = bottom = 0
+        while cols > 1 and left < limit_c and flat_c[left]:
+            left += 1
+        while cols > 1 and right < limit_c and flat_c[-1 - right]:
+            right += 1
+        while rows > 1 and top < limit_r and flat_r[top]:
+            top += 1
+        while rows > 1 and bottom < limit_r and flat_r[-1 - bottom]:
+            bottom += 1
+        out.append(((x0 + left, y0 + top, x1 - right, y1 - bottom), (left, top)))
+    return out
+
+
 def to_working_size(img: np.ndarray, max_side: int = 640) -> tuple[np.ndarray, float]:
     """Shrink large images. Thermal sensors rarely exceed 640 px a side."""
     h, w = img.shape[:2]
@@ -157,26 +191,38 @@ def load_panels(
     crop: tuple[int, int, int, int] | None = None,
     panel: str | int = "all",
     max_side: int = 640,
+    grid: tuple[int, int] | None = None,
 ) -> list[Panel]:
-    """Load a file and return its thermal frames at working resolution."""
+    """Load a file and return its thermal frames at working resolution.
+
+    `grid` = (pictures across, pictures down) overrides the automatic split.
+    """
     img = load_image(path)
     ox, oy = 0, 0
+    offsets = None
     if crop is not None:
         x0, y0, x1, y1 = crop
         img = img[y0:y1, x0:x1]
         ox, oy = x0, y0
+    if grid is not None:
+        found = grid_boxes(img, max(1, int(grid[0])), max(1, int(grid[1])))
+        boxes, offsets = [b for b, _ in found], [o for _, o in found]
+    elif crop is not None:
         boxes = [(0, 0, img.shape[1], img.shape[0])]
     else:
         boxes = split_panels(img)
 
+    chosen = list(range(len(boxes)))
     if panel != "all":
         i = int(panel)
         if not 0 <= i < len(boxes):
             raise ValueError(f"{path}: panel {i} requested, found {len(boxes)} panel(s)")
-        boxes = [boxes[i]]
+        chosen = [i]
 
     panels = []
-    for i, (x0, y0, x1, y1) in enumerate(boxes):
+    for i in chosen:
+        x0, y0, x1, y1 = boxes[i]
         sub, scale = to_working_size(img[y0:y1, x0:x1], max_side)
-        panels.append(Panel(sub, (x0 + ox, y0 + oy, x1 + ox, y1 + oy), scale, i))
+        offset = offsets[i] if offsets else (0, 0)
+        panels.append(Panel(sub, (x0 + ox, y0 + oy, x1 + ox, y1 + oy), scale, i, offset))
     return panels

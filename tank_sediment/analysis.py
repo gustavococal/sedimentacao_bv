@@ -37,6 +37,7 @@ class PhotoOptions:
     top_line: list[tuple[float, float]] | None = None  # source-pixel coordinates
     bottom_line: list[tuple[float, float]] | None = None
     sediment_line: list[tuple[float, float]] | None = None  # rough, pixels of the frame
+    grid: tuple[int, int] | None = None  # pictures across and down in the file, when the person says
     min_contrast: float = 0.08
     skip_lines: int = 0
 
@@ -110,7 +111,8 @@ def _to_working(points, panel: Panel):
     """
     if not points:
         return None
-    return [(float(x) * panel.scale, float(y) * panel.scale) for x, y in points]
+    dx, dy = panel.hand_offset
+    return [((float(x) - dx) * panel.scale, (float(y) - dy) * panel.scale) for x, y in points]
 
 
 def analyse_photo(
@@ -130,7 +132,7 @@ def analyse_photo(
     ratio = (opt.distance_m + radius) / radius if (opt.distance_m is not None and radius) else None
     aspect = radius / height if (radius and height) else None
 
-    panels = load_panels(path, crop=opt.crop, panel=opt.panel)
+    panels = load_panels(path, crop=opt.crop, panel=opt.panel, grid=opt.grid)
     prepared = []
     for panel in panels:
         matrix, size = keystone_matrix(panel.image.shape[:2], opt.pitch_deg, opt.vfov_deg)
@@ -176,6 +178,29 @@ def analyse_photo(
         if np.isnan(result.profile.fraction).all():
             result.profile = good[0]
     return result
+
+
+def needs_help(photo: PhotoResult) -> list[str]:
+    """Reasons the automatic reading of a photo should not be trusted. Empty = fine."""
+    frames = photo.panels
+    good = [p for p in frames if p.ok]
+    hand = any(p.ok and any("by hand" in n or "supplied by user" in n for n in p.detection.notes) for p in frames)
+    if not good:
+        errors = sorted({p.error for p in frames if p.error})
+        return ["The app found no sediment line: " + " ".join(errors)]
+    if hand:
+        return []
+    reasons = []
+    if len(good) < len(frames) / 2 + 0.01 and len(frames) > 1:
+        reasons.append(f"Only {len(good)} of the {len(frames)} pictures in the file gave a reading.")
+    if photo.spread > 0.03:
+        reasons.append(f"The pictures in the file disagree by {100 * photo.spread:.1f} points.")
+    flagged = [p for p in good if any("out of the frame" in n or "agree on the tank base" in n for n in p.detection.notes)]
+    if len(flagged) > len(good) / 2:
+        reasons.append("The app is unsure where the tank's rim or base is.")
+    if any(p.palette.get("palette") == "luminance-fallback" for p in frames):
+        reasons.append("The colours match no palette the app knows. The file may hold several pictures.")
+    return reasons
 
 
 def build_model(

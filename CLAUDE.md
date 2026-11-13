@@ -1,0 +1,11 @@
+# Tank sediment analyzer
+
+Python app that reads infrared photos of a tank and reports the share of settled sediment. See README.md.
+
+## Working rules
+
+- Commit and push every change to `main` on `origin` without asking. The owner asked for this on 2026-11-13. Installed copies update themselves from `origin/main` at start, so a push is a release.
+- Run `python -m pytest -q` before each push. Push only if every test passes.
+- The owner runs the app on Windows. Keep paths, launchers (`install.bat`, `run.bat`) and console output Windows-safe.
+- The app must give a result for any photo. If a detector cannot read something, ask the person on a browser page (see `marking.py`, `placement.py`) instead of failing.
+- Verify detection changes on the photos in `examples/` and on synthetic tanks from `tank_sediment/synthetic.py`.

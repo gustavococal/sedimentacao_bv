@@ -18,7 +18,7 @@ dependencies = [
 test = ["pytest>=7"]
 
 [project.scripts]
-tank-sediment = "tank_sediment.cli:main"
+tank-sediment = "tank_sediment.cli:run"
 
 [tool.setuptools]
 packages = ["tank_sediment"]

@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .analysis import PhotoOptions, PhotoResult, analyse_photo, build_model
+from .analysis import PhotoOptions, PhotoResult, analyse_photo, build_model, needs_help
+from .marking import apply_marks, mark_in_browser
 from .detect import DetectionError
 from .palette import PALETTE_CHOICES
 from .placement import place_in_browser, place_in_terminal
@@ -42,10 +43,12 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tank-sediment",
         description="Measure settled sediment in a cylindrical tank from infrared photos and build a 3D model.",
     )
-    p.add_argument("photos", nargs="+", help="infrared photo(s) of the tank, one file per viewpoint")
+    p.add_argument("photos", nargs="*", help="infrared photo(s) of the tank, one file per viewpoint. "
+                                             "Leave everything out and the app asks for what it needs")
+    p.add_argument("--no-update", action="store_true", help="do not check the Git repository for a newer version")
     tank = p.add_argument_group("tank")
-    tank.add_argument("--diameter", type=float, required=True, help="tank diameter in metres")
-    tank.add_argument("--height", type=float, required=True, help="shell height in metres")
+    tank.add_argument("--diameter", type=float, help="tank diameter in metres")
+    tank.add_argument("--height", type=float, help="shell height in metres")
     tank.add_argument("--fill-height", type=float, help="liquid surface above the floor in metres (default: full)")
 
     cam = p.add_argument_group("camera (one value for all photos, or one per photo)")
@@ -74,6 +77,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="smallest temperature step treated as a line, share of the image range (default 0.08)")
     det.add_argument("--skip-lines", type=int, default=0,
                      help="thermal lines above the sediment line to ignore, e.g. 1 when the liquid surface shows")
+    det.add_argument("--mark", choices=("auto", "always", "never"), default="auto",
+                     help="ask for the number of pictures in a file and the tank's limits on a page in the browser. "
+                          "auto: only for photos the app cannot read on its own. always: for every photo. never: do not ask")
     det.add_argument("--sediment-line", type=_points, metavar='"x,y;x,y;..."',
                      help="rough sediment line, from one side of the wall to the other, in pixels of the frame. "
                           "The app snaps it to the nearest temperature step. Use it when the wall shows several bands")
@@ -83,6 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     out = p.add_argument_group("output")
     out.add_argument("--out", default="tank_report", help="output folder (default tank_report)")
     out.add_argument("--no-report", action="store_true", help="skip the HTML report")
+    out.add_argument("--open-report", action="store_true", help="open the report in the browser when done")
     out.add_argument("--plotly-cdn", action="store_true",
                      help="load Plotly from the web, for small HTML files that need a connection to open")
     return p
@@ -177,8 +184,105 @@ def report_positions(photos: list[PhotoResult]) -> None:
     print(f"  To reuse these positions: --azimuth {angles}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def _print_photo(path, photo: PhotoResult) -> None:
+    print(f"\n{path}")
+    for p in photo.panels:
+        x0, y0, x1, y1 = p.panel.box
+        tag = f"  frame {p.panel.index + 1} [{p.palette.get('palette')}] (x {x0}-{x1}, y {y0}-{y1} in the file)"
+        if p.ok:
+            d = p.detection
+            print(f"{tag}: sediment {100 * p.fraction:5.1f}% of shell height   "
+                  f"line contrast {d.contrast / max(d.noise, 1e-4):.0f}x noise")
+            for note in d.notes:
+                print(f"      note: {note}")
+        else:
+            print(f"{tag}: no reading. {p.error}")
+        if "warning" in p.palette:
+            print(f"      note: {p.palette['warning']}")
+    if photo.liquid_level is not None:
+        print(f"  liquid surface at {100 * photo.liquid_level:.1f}% of shell height")
+    if photo.ok and len([p for p in photo.panels if p.ok]) > 1:
+        print(f"  combined: sediment {100 * photo.fraction:5.1f}% of shell height "
+              f"(frames differ by ±{100 * photo.spread:.1f} points)")
+
+
+def ask_for_marks(photos: list[PhotoResult], reasons: dict[int, list[str]], args, port: int = 0,
+                  open_browser: bool = True, rounds: int = 3) -> bool:
+    """Ask the person for the picture count and the tank's limits, then read the photos again.
+
+    Asks again, up to `rounds` times, while a photo still gives no reading.
+    Returns False if the person cancels.
+    """
+    for attempt in range(rounds):
+        def ready(url: str) -> None:
+            print(f"\n  Mark the pictures and the tank's limits on this page: {url}")
+            print("  Waiting for you to press 'Use these marks'. Ctrl+C cancels.")
+
+        try:
+            marks = mark_in_browser(photos, reasons, port=port, open_browser=open_browser, on_ready=ready)
+        except KeyboardInterrupt:
+            print("\ncancelled", file=sys.stderr)
+            return False
+        reasons = {}
+        for i, answer in marks.items():
+            old = photos[i]
+            opt = apply_marks(old.options, answer)
+            photos[i] = analyse_photo(old.path, opt, diameter=args.diameter, height=args.height)
+            _print_photo(old.path, photos[i])
+            if not photos[i].ok:
+                reasons[i] = ["Still no reading with these marks. " + " ".join(sorted({p.error for p in photos[i].panels if p.error}))]
+        if not reasons:
+            return True
+    return True
+
+
+def _ask_number(prompt: str) -> float:
+    while True:
+        try:
+            value = float(input(prompt).strip().replace(",", "."))
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+        print("  Type a number greater than zero, such as 18 or 9.5.")
+
+
+def _fill_in_missing(args, parser: argparse.ArgumentParser, interactive: bool) -> None:
+    """Ask for the photos and tank size if the command line left them out."""
+    missing = [name for name, value in (("photos", args.photos), ("--diameter", args.diameter), ("--height", args.height)) if not value]
+    if not missing:
+        return
+    if not interactive:
+        parser.error("missing " + ", ".join(missing))
+    if not args.photos:
+        print("Which photo files show the tank? Type the paths, one per line. An empty line ends the list.")
+        while True:
+            line = input("  photo: ").strip().strip('"')
+            if not line:
+                if args.photos:
+                    break
+                continue
+            args.photos.append(line)
+    if not args.diameter:
+        args.diameter = _ask_number("Tank diameter in metres: ")
+    if not args.height:
+        args.height = _ask_number("Shell height in metres: ")
+
+
+def run() -> None:
+    """Entry point for the command line: update first, then run."""
+    from .update import self_update
+
+    self_update(sys.argv[1:])
+    sys.exit(main())
+
+
+def main(argv: list[str] | None = None, interactive: bool | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+    _fill_in_missing(args, parser, interactive)
     n = len(args.photos)
     azimuths = _per_photo(args.azimuth, n, None, "azimuth")
     distances = _per_photo(args.distance, n, None, "distance")
@@ -199,29 +303,25 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         photos.append(photo)
 
-        print(f"\n{path}")
-        for p in photo.panels:
-            x0, y0, x1, y1 = p.panel.box
-            tag = f"  frame {p.panel.index + 1} [{p.palette.get('palette')}] (x {x0}-{x1}, y {y0}-{y1} in the file)"
-            if p.ok:
-                d = p.detection
-                print(f"{tag}: sediment {100 * p.fraction:5.1f}% of shell height   "
-                      f"line contrast {d.contrast / max(d.noise, 1e-4):.0f}x noise")
-                for note in d.notes:
-                    print(f"      note: {note}")
-            else:
-                print(f"{tag}: no reading. {p.error}")
-            if "warning" in p.palette:
-                print(f"      note: {p.palette['warning']}")
-        if photo.liquid_level is not None:
-            print(f"  liquid surface at {100 * photo.liquid_level:.1f}% of shell height")
-        if photo.ok and len([p for p in photo.panels if p.ok]) > 1:
-            print(f"  combined: sediment {100 * photo.fraction:5.1f}% of shell height "
-                  f"(frames differ by ±{100 * photo.spread:.1f} points)")
+        _print_photo(path, photo)
+
+    # Photos the app cannot read on its own: ask for the picture count and the limits.
+    reasons = {i: needs_help(p) for i, p in enumerate(photos)}
+    reasons = {i: r for i, r in reasons.items() if r}
+    if args.mark == "always":
+        reasons = {i: reasons.get(i) or ["You asked to mark every photo."] for i in range(len(photos))}
+    if reasons and args.mark != "never":
+        for i, why in reasons.items():
+            print(f"\n  photo {i + 1} needs your help: {' '.join(why)}")
+        if interactive or args.mark == "always":
+            if not ask_for_marks(photos, reasons, args, port=args.place_port):
+                return 3
+        else:
+            print("  No one to ask here. Run the app from a terminal, or add --mark always, to mark the limits by hand.")
 
     if sum(p.ok for p in photos) > 1:
         if args.azimuth is None:
-            if not resolve_positions(photos, args.place, args.place_port):
+            if not resolve_positions(photos, args.place, args.place_port, interactive):
                 return 3
         else:
             print("\nCamera positions")
@@ -252,6 +352,10 @@ def main(argv: list[str] | None = None) -> int:
     print("\nFiles written")
     for key, path in written.items():
         print(f"  {key:12s} {path}")
+    if args.open_report and "report" in written:
+        import webbrowser
+
+        webbrowser.open(written["report"].resolve().as_uri())
     return 0
 
 
