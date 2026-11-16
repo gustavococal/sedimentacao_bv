@@ -1,8 +1,8 @@
-# Tank sediment analyzer
+# Analisador de sedimento de tanques
 
-Reads infrared photos of a vertical cylindrical tank, traces the line between settled sediment and liquid on the tank wall, and reports the share of each. Give it the tank's diameter and shell height and it builds a 3D model of the tank with the sediment bed inside.
+Lê fotos infravermelhas de um tanque cilíndrico vertical, traça na parede a linha entre o sedimento decantado e o líquido e informa a parcela de cada um. Com o diâmetro e a altura do costado, o app monta um modelo 3D do tanque com o leito de sedimento dentro.
 
-## Install
+## Instalação
 
 ```bash
 git clone https://github.com/dhwmyvk9tb-bit/tank-sediment.git
@@ -10,200 +10,202 @@ cd tank-sediment
 pip install -r requirements.txt
 ```
 
-Python 3.10 or newer. The three dependencies are NumPy, OpenCV and Plotly.
+Requer Python 3.10 ou mais novo. As três dependências são NumPy, OpenCV e Plotly.
 
-**Windows:** after the clone, double-click `install.bat` once. It sets the app up and puts a "Tank Sediment" shortcut on your desktop. (`create_shortcut.bat` makes the shortcut again if you lose it.)
+**Windows:** depois do clone, dê dois cliques em `install.bat` uma vez. Ele prepara o app e coloca um atalho "Tank Sediment" na área de trabalho. (`create_shortcut.bat` cria o atalho de novo se ele se perder.)
 
-## The app in your browser
+## O app no navegador
 
-Double-click the "Tank Sediment" shortcut, or `run.bat`. A black window opens and stays open while the app runs, and your browser shows the app:
+Dê dois cliques no atalho "Tank Sediment" ou em `run.bat`. Abre uma janela preta, que fica aberta enquanto o app roda, e o navegador mostra o app:
 
-1. Drop the photos on the page, or click to choose them. Use one file for each spot you photographed the tank from.
-2. Type the tank diameter and shell height. The page remembers them for next time.
-3. Press **Analisar** (Analyse).
+1. Solte as fotos na página ou clique para escolhê-las. Use um arquivo para cada ponto de onde você fotografou o tanque.
+2. Digite o diâmetro e a altura do costado. A página guarda esses valores para a próxima vez.
+3. Clique em **Analisar**.
 
-If the app cannot read a photo, the next page asks how many pictures the file holds and where the rim, sediment line and base are. With several photos it asks where each was taken, unless it can match them itself. The last page shows the report, with buttons to start a new analysis, download the 3D model and open the folder with the files. Each analysis goes into its own folder under `resultados`.
+Se o app não conseguir ler uma foto, a página seguinte pergunta quantas imagens o arquivo tem e onde ficam a borda, a linha de sedimento e a base. Com várias fotos, ela pergunta de onde cada uma foi tirada, a menos que o app consiga encaixá-las sozinho. A última página mostra o relatório, com botões para começar outra análise, baixar o modelo 3D e abrir a pasta com os arquivos. Cada análise fica numa pasta própria dentro de `resultados`.
 
-Close the black window to stop the app. The photos stay on your computer: the page talks only to a server on this machine.
+Feche a janela preta para parar o app. As fotos ficam no seu computador: a página conversa só com um servidor nesta máquina.
 
-Without the shortcut, `python -m tank_sediment` with no arguments opens the same page, and so does `--gui`. Dragging photos onto `run.bat` skips the page and runs the command-line flow on those files.
+Sem o atalho, `python -m tank_sediment` sem argumentos abre a mesma página, assim como `--gui`. Arrastar fotos para cima de `run.bat` pula a página e roda a análise pela linha de comando com esses arquivos.
 
-## Updates
+## Atualizações
 
-A copy made with `git clone` updates itself. Each start, the app asks the repository for newer commits, pulls them, installs new requirements if the list changed, and restarts on the new code. It skips the update, and starts as usual, if there is no network, if Git is missing, or if you edited files in the folder. `--no-update` turns the check off for one run.
+Uma cópia feita com `git clone` se atualiza sozinha. A cada início, o app procura commits novos no repositório, baixa esses commits, instala os requisitos novos se a lista mudou e reinicia com o código novo. A janela preta mostra o título de cada mudança baixada. O app pula a atualização e inicia normalmente se não houver rede, se o Git não estiver instalado ou se você editou arquivos na pasta. `--no-update` desliga a verificação numa execução.
 
-A copy unpacked from a zip has no Git folder and cannot update itself.
+Uma cópia extraída de um zip não tem a pasta do Git e não se atualiza.
 
-## If the app cannot read a photo
+## Quando o app não consegue ler uma foto
 
-The app asks. It opens a page in your browser with two questions for each photo it does not trust:
+O app pergunta. Ele abre uma página no navegador, "Ajude o app a ler este tanque", com duas perguntas para cada foto em que não confia:
 
-1. **How many pictures are in this file?** Thermal exports often place one scene side by side in several palettes. Set the count across and down until the yellow lines fall between the pictures.
-2. **Where are the tank's limits?** On the first picture, click along the rim, along the sediment line and along the base. Drag a point to move it.
+1. **Quantas imagens há neste arquivo?** Exportações térmicas costumam colocar a mesma cena lado a lado em várias paletas. Ajuste a quantidade na horizontal e na vertical até as linhas amarelas caírem entre as imagens.
+2. **Onde ficam os limites do tanque?** Na primeira imagem, clique ao longo da borda, da linha de sedimento e da base. Arraste um ponto para movê-lo.
 
-Press "Usar estas marcações" (Use these marks) and the analysis goes on with your answers. The app snaps your sediment line to the nearest temperature step. If no step lies near it, the app uses the line as you drew it, so you get a result either way.
+Clique em "Usar estas marcações" e a análise continua com as suas respostas. O app ajusta a sua linha de sedimento ao degrau de temperatura mais próximo. Se nenhum degrau estiver perto dela, o app usa a linha como você desenhou, e você recebe um resultado de qualquer jeito.
 
-The app asks on its own if a file gives no reading, if the pictures in a file disagree by more than 3 points, or if it is unsure where the rim or base is. `--mark always` opens the page for every photo, and `--mark never` turns it off.
+O app pergunta por conta própria quando um arquivo não dá leitura, quando as imagens de um arquivo discordam em mais de 3 pontos ou quando ele não tem certeza de onde ficam a borda ou a base. `--mark always` abre a página para todas as fotos, e `--mark never` desliga a página.
 
-## Run it
+## Pela linha de comando
 
 ```bash
-python -m tank_sediment examples/tank_view2_montage.webp --diameter 18 --height 9 --out output/view2
+python -m tank_sediment examples/tank_view2_montage.webp --diameter 18 --height 9 --out saida/vista2
 ```
 
 ```
 examples/tank_view2_montage.webp
-  frame 1 [white-hot]: sediment  27.2% of shell height   line contrast 12x noise
-  frame 2 [black-hot]: sediment  27.8% of shell height   line contrast 14x noise
-      note: only 50% of columns agree on the tank base. Check the overlay and consider --bottom-line
-  frame 3 [rainbow]: sediment  27.3% of shell height   line contrast 13x noise
-  frame 4 [lava]: sediment  28.2% of shell height   line contrast 15x noise
-  combined: sediment  27.3% of shell height (frames differ by ±0.4 points)
+  imagem 1 [white-hot] (x 9-393, y 14-320 no arquivo): sedimento a  27,2% da altura do costado   contraste da linha 12x o ruído
+  imagem 2 [black-hot] (x 399-783, y 14-320 no arquivo): sedimento a  27,8% da altura do costado   contraste da linha 14x o ruído
+      obs.: só 50% das colunas concordam sobre a base do tanque. Confira as linhas na foto e marque a base à mão se precisar
+  imagem 3 [rainbow] (x 788-1172, y 14-320 no arquivo): sedimento a  27,3% da altura do costado   contraste da linha 13x o ruído
+  imagem 4 [lava] (x 1178-1556, y 14-320 no arquivo): sedimento a  28,2% da altura do costado   contraste da linha 15x o ruído
+  combinado: sedimento a  27,3% da altura do costado (as imagens diferem ±0,4 pontos)
 
-Tank contents
-  liquid surface at 9.00 m (tank taken as full, set --fill-height to change)
-  sediment   26.7%        610.9 m3
-  liquid     73.3%       1679.3 m3
-  sediment height at the wall: mean 2.40 m, range 1.56 to 3.28 m
-  wall seen in photos: 122 of 360 degrees
+Conteúdo do tanque
+  nível do líquido a 9,00 m (nenhuma linha de nível encontrada, tanque considerado cheio. Use --fill-height ou --fill-line para mudar)
+  sedimento   26,7%        610,9 m3
+  líquido     73,3%      1.679,3 m3
+  altura do sedimento na parede: média 2,40 m, entre 1,56 e 3,28 m
+  parede vista nas fotos: 122 de 360 graus
 ```
 
-The 18 m and 9 m in this example are placeholders. Use your tank's real dimensions.
+Os 18 m e 9 m deste exemplo são valores de demonstração. Use as dimensões reais do seu tanque.
 
-The output folder holds:
+A pasta de saída contém:
 
-| File | Content |
+| Arquivo | Conteúdo |
 |---|---|
-| `relatorio.html` | Percentages, volumes, the 3D model, the wall profile and the detection overlays, in one page that opens offline |
-| `linhas_N_<photo>.png` | Each photo with the shell top (green), fill line (light blue), sediment line (red) and shell base (blue) drawn on it |
-| `modelo_tanque.html` | The interactive 3D model on its own |
-| `modelo_tanque.obj` + `.mtl` | The same model as a mesh for CAD or Blender, in metres |
-| `resultados.json` | Every number, including the sediment height for each degree of wall |
+| `relatorio.html` | Porcentagens, volumes, o modelo 3D, o perfil da parede e as linhas detectadas, numa página que abre sem internet |
+| `linhas_N_<foto>.png` | Cada foto com o topo do costado (verde), a linha de nível (azul-claro), a linha de sedimento (vermelho) e a base do costado (azul) desenhados |
+| `modelo_tanque.html` | O modelo 3D interativo sozinho |
+| `modelo_tanque.obj` + `.mtl` | O mesmo modelo como malha para CAD ou Blender, em metros |
+| `resultados.json` | Todos os números, inclusive a altura do sedimento em cada grau da parede |
 
-## Several photos of one tank
+## Várias fotos do mesmo tanque
 
-One photo covers a third of the wall at best. Give the app several photos of the same tank and it merges them into one model:
+Uma foto cobre no máximo um terço da parede. Com várias fotos do mesmo tanque, o app junta todas num só modelo:
 
 ```bash
-python -m tank_sediment close_up.jpg distant.jpg --diameter 18 --height 9
+python -m tank_sediment de_perto.jpg de_longe.jpg --diameter 18 --height 9
 ```
 
-The app has to know where each photo was taken. It gets that in three steps, and stops at the first one that works:
+O app precisa saber de onde cada foto foi tirada. Ele descobre isso em três etapas e para na primeira que funcionar:
 
-1. **You say so.** `--azimuth 0 -45` gives the camera positions in degrees. The angle is counter-clockwise seen from above, so a positive angle means you walked to your right as you face the tank. Pick any direction for 0.
-2. **The app matches the photos.** Photos that share a stretch of wall show the same paint patches and plate marks there, and the same sediment line. The app slides one photo's strip of wall around the tank against the others and looks for the position where the shared stretch agrees. It accepts a match only if the agreement is strong, covers 40° of wall or more, and beats every other position by a clear margin.
-3. **The app asks you.** If no match is clear, it opens a page in your browser with a top-down plan of the tank. Drag each numbered camera to the spot you stood on. A shaded strip inside the tank shows the sediment each photo sees, and a line under the plan reports how well overlapping photos agree. Press "Usar estas posições" (Use these positions) and the analysis finishes in the terminal.
+1. **Você informa.** `--azimuth 0 -45` dá as posições da câmera em graus. O ângulo é anti-horário visto de cima, então um ângulo positivo significa que você andou para a sua direita, de frente para o tanque. Escolha qualquer direção como 0.
+2. **O app encaixa as fotos.** Fotos que mostram o mesmo trecho de parede mostram ali as mesmas manchas de tinta, as mesmas marcas de chapa e a mesma linha de sedimento. O app desliza a faixa de parede de uma foto em volta do tanque, comparando com as outras, e procura a posição em que o trecho comum concorda. Ele só aceita um encaixe se a concordância for forte, cobrir 40° de parede ou mais e superar todas as outras posições com folga.
+3. **O app pergunta.** Se nenhum encaixe for claro, ele abre no navegador a página "De onde foi tirada cada foto?", com uma planta do tanque vista de cima. Arraste cada câmera numerada para o lugar onde você estava. Uma faixa sombreada dentro do tanque mostra o sedimento que cada foto vê, e uma linha abaixo da planta informa o quanto as fotos sobrepostas concordam. Clique em "Usar estas posições" e a análise termina na janela preta.
 
 ```
-Camera positions
-  photo 2: no clear match. Best guess -26 degrees (wall pattern agreement 0.74 over 36 degrees of shared wall, ...)
+Posições da câmera
+  foto 2: sem encaixe claro. Melhor palpite -26 graus (concordância do padrão da parede 0,74 em 36 graus de parede em comum, ...)
 
-  Place the cameras on the plan: http://127.0.0.1:8765/
-  Waiting for you to press 'Use these positions'. Ctrl+C cancels. No browser here? Use --place terminal.
+  Posicione as câmeras na planta: http://127.0.0.1:8765/
+  Esperando você clicar em 'Usar estas posições'. Ctrl+C cancela. Sem navegador aqui? Use --place terminal.
 ```
 
-`--place browser` opens the plan even if the match is clear, so you can check it. `--place terminal` asks typed questions instead ("how far round the tank did you walk: 90, -45, 45 left, 180"). With no terminal attached, such as a scheduled job, the app stops with exit code 3 and tells you to pass `--azimuth`.
+`--place browser` abre a planta mesmo quando o encaixe é claro, para você conferir. `--place terminal` faz perguntas digitadas ("quanto você andou em volta do tanque: 90, -45, 45 esquerda, 180"). Sem terminal, como numa tarefa agendada, o app para com código de saída 3 e pede `--azimuth`.
 
-Each run prints the line to reuse its positions, for example `--azimuth 0 -45`, and the report shows the plan with every camera on it.
+Cada execução mostra a opção para reaproveitar as posições, por exemplo `--azimuth 0 -45`, e o relatório mostra a planta com todas as câmeras.
 
-`--distance` is the distance from the camera to the nearest point of the wall, in metres. It takes one value for all photos or one per photo.
+`--distance` é a distância da câmera até o ponto mais próximo da parede, em metros. Aceita um valor para todas as fotos ou um por foto.
 
-The example files are montages of one frame in four palettes. The app splits a montage into its frames, reads each, and takes the median, so the spread between palettes doubles as a repeatability check.
+Os arquivos de exemplo são montagens de uma mesma imagem em quatro paletas. O app separa a montagem nas imagens, lê cada uma e fica com a mediana, e a diferença entre paletas serve também como teste de repetibilidade.
 
-## Options
+## Opções
 
-| Option | Purpose |
+| Opção | Para que serve |
 |---|---|
-| `--diameter`, `--height` | Tank diameter and shell height in metres (required) |
-| `--fill-height` | Liquid surface above the floor in metres. Default: read from the fill line in the photos, or a full tank if no fill line shows |
-| `--azimuth` | Camera position around the tank, degrees, one per photo. Leave it out and the app matches the photos or asks you |
-| `--place` | `auto` (match, ask only if unclear), `browser` (always ask on the plan page), `terminal` (always ask typed questions) |
-| `--place-port` | Port for the placement page. Default: any free port |
-| `--distance` | Camera to wall distance, metres. Sharpens the mapping of image columns to wall angle |
-| `--pitch`, `--vfov` | Camera tilt (positive when aimed up) and vertical field of view. Turns on keystone correction |
+| `--diameter`, `--height` | Diâmetro do tanque e altura do costado em metros (obrigatórios) |
+| `--fill-height` | Altura do nível do líquido acima do piso, em metros. Padrão: lida na linha de nível das fotos, ou tanque cheio se nenhuma linha de nível aparecer |
+| `--azimuth` | Posição da câmera em volta do tanque, em graus, uma por foto. Sem ela, o app encaixa as fotos ou pergunta |
+| `--place` | `auto` (encaixa, pergunta só se não estiver claro), `browser` (sempre pergunta na página da planta), `terminal` (sempre faz perguntas digitadas) |
+| `--place-port` | Porta da página da planta. Padrão: qualquer porta livre |
+| `--distance` | Distância da câmera à parede, em metros. Melhora a conversão das colunas da imagem em ângulo da parede |
+| `--pitch`, `--vfov` | Inclinação da câmera (positiva quando apontada para cima) e campo de visão vertical. Liga a correção de perspectiva |
 | `--palette` | `auto`, `white-hot`, `black-hot`, `rainbow`, `jet`, `lava`, `magma`, `plasma`, `hot`, `ironbow` |
-| `--panel` | Frame of a montage to use: `all` or an index from 0 |
-| `--crop x0,y0,x1,y1` | Analyse one box of each file, to cut away scale bars or logos |
-| `--min-contrast` | Smallest temperature step treated as a line, as a share of the image range. Default 0.08 |
-| `--fill-line` | Rough liquid surface on the wall as `"x,y;x,y"`, for a tank that is not full. The app snaps it to the nearest temperature step and looks for the sediment line below it |
-| `--skip-lines N` | Thermal lines above the sediment line to ignore, for walls with extra bands. The last skipped line counts as the fill line |
-| `--gui`, `--port` | Open the app as a page in the browser, on the given port (default 8765) |
-| `--mark` | `auto` (ask on a browser page only for photos the app cannot read), `always`, `never` |
-| `--no-update` | Skip the check for a newer version |
-| `--open-report` | Open the report in the browser at the end |
-| `--sediment-line` | Rough sediment line, from one side of the wall to the other, as `"x,y;x,y"`. The app snaps it to the nearest temperature step. Use it when the wall shows several bands |
-| `--top-line`, `--bottom-line` | Shell top or base as `"x,y;x,y;x,y"` for photos where detection misses them, for example when buildings and pipes sit behind the rim instead of sky |
-| `--plotly-cdn` | Smaller HTML files that need a connection to open |
+| `--panel` | Imagem da montagem a usar: `all` ou um índice a partir de 0 |
+| `--crop x0,y0,x1,y1` | Analisa só um retângulo de cada arquivo, para cortar escalas de cor ou logotipos |
+| `--min-contrast` | Menor degrau de temperatura tratado como linha, como fração da faixa da imagem. Padrão 0,08 (digite `0.08`) |
+| `--fill-line` | Nível do líquido aproximado na parede, como `"x,y;x,y"`, para um tanque que não está cheio. O app ajusta a linha ao degrau de temperatura mais próximo e procura a linha de sedimento abaixo dela |
+| `--skip-lines N` | Linhas térmicas acima da linha de sedimento a ignorar, para paredes com faixas extras. A última linha ignorada conta como linha de nível |
+| `--gui`, `--port` | Abre o app como página no navegador, na porta indicada (padrão 8765) |
+| `--mark` | `auto` (pergunta na página só para fotos que o app não consegue ler), `always`, `never` |
+| `--no-update` | Pula a verificação de versão nova |
+| `--open-report` | Abre o relatório no navegador no final |
+| `--sediment-line` | Linha de sedimento aproximada, de um lado da parede ao outro, como `"x,y;x,y"`. O app ajusta a linha ao degrau de temperatura mais próximo. Use quando a parede mostra várias faixas |
+| `--top-line`, `--bottom-line` | Topo ou base do costado como `"x,y;x,y;x,y"`, para fotos em que a detecção erra, por exemplo quando há prédios e tubulações atrás da borda em vez de céu |
+| `--plotly-cdn` | Arquivos HTML menores, que precisam de internet para abrir |
 
-## Giving the limits on the command line
+`python -m tank_sediment -h` mostra a ajuda completa. Os números digitados na linha de comando usam ponto decimal (`--height 8.5`).
 
-The detector looks for sky behind the rim, one clear temperature step on the wall, and the tank base. A tank in a plant, with pipes and buildings behind it and several bands on the wall, can defeat all three. The marking page above is the easy route. For scripts and scheduled jobs, pass the same lines as options. All coordinates are pixels of the frame, counted from its top-left corner. The run prints each frame's position in the file (`x 134-267, y 0-111`). In Paint, subtract that corner from the pixel position Paint shows. A montage's frames show one scene, so one set of points fits every frame.
+## Os limites pela linha de comando
+
+O detector procura céu atrás da borda, um degrau de temperatura claro na parede e a base do tanque. Um tanque numa planta industrial, com tubulações e prédios atrás e várias faixas na parede, pode enganar os três. A página de marcação acima é o caminho fácil. Para scripts e tarefas agendadas, passe as mesmas linhas como opções. Todas as coordenadas são pixels da imagem, contados a partir do canto superior esquerdo dela. A execução mostra a posição de cada imagem no arquivo (`x 134-267, y 0-111`). No Paint, subtraia esse canto da posição de pixel que o Paint mostra. As imagens de uma montagem mostram a mesma cena, então um conjunto de pontos serve para todas.
 
 ```powershell
 python -m tank_sediment caldo_clarificado.png --diameter 18 --height 9 `
     --top-line "32,17;70,12;108,15" `
     --bottom-line "32,80;70,82;108,80" `
     --sediment-line "32,74;108,74" `
-    --out output\caldo
+    --out saida\caldo
 ```
 
-Check the overlay afterwards. The red line has to sit on the step you meant, and the green and blue lines on the rim and the foot of the wall. When the wall has a thin stripe above the main step, the first step below the rim is the stripe. `--sediment-line` tells the app to read the main step.
+Confira as linhas na foto depois. A linha vermelha tem de ficar no degrau que você quis marcar, e as linhas verde e azul na borda e no pé da parede. Quando a parede tem uma faixa fina acima do degrau principal, o primeiro degrau abaixo da borda é essa faixa. `--sediment-line` faz o app ler o degrau principal.
 
-## Taking photos that measure well
+## Fotos que medem bem
 
-- Keep the rim and the base of the tank in the frame, with sky behind the rim.
-- Hold the camera level. A camera tilted up by 18° at close range reads a 30% bed as 40%. If you must tilt, pass `--pitch` and `--vfov`.
-- Export white-hot greyscale if the camera allows it. Colour palettes work, with a little more noise.
-- Keep scale bars, crosshairs and logos off the tank wall, or cut them away with `--crop`.
-- Shoot a few hours after the tank has started to warm or cool. Sediment and liquid change temperature at different rates, and that difference draws the line.
+- Mantenha a borda e a base do tanque na imagem, com céu atrás da borda.
+- Segure a câmera nivelada. Uma câmera inclinada 18° para cima, de perto, lê um leito de 30% como 40%. Se precisar inclinar, passe `--pitch` e `--vfov`.
+- Exporte em tons de cinza white-hot se a câmera permitir. Paletas coloridas funcionam, com um pouco mais de ruído.
+- Mantenha escalas de cor, miras e logotipos fora da parede do tanque, ou corte-os com `--crop`.
+- Fotografe algumas horas depois que o tanque começou a esquentar ou esfriar. O sedimento e o líquido mudam de temperatura em ritmos diferentes, e essa diferença desenha a linha.
 
-## Tanks that are not full
+## Tanques que não estão cheios
 
-The wall above the liquid holds no liquid behind it, so it sits at a different temperature and a second line shows: the fill line. The app looks for it on every photo.
+A parede acima do líquido não tem líquido atrás, então fica numa temperatura diferente e aparece uma segunda linha: a linha de nível. O app procura essa linha em todas as fotos.
 
-- **Two lines on the wall.** The upper one is the fill line and the lower one the sediment line. The app confirms this with the tank's side outline, which carries on below a line on the wall and stops at the tank base. The overlay draws the fill line in light blue, and the report shows how full the tank is. Sediment and liquid shares then refer to the contents below the fill line.
-- **Cannot tell.** If the outline cannot be checked, or the only line sits above half the shell height, the app asks. The marking page has a **Linha de nível** (fill line) tool next to rim, sediment line and base. Leave it empty for a full tank.
-- **You know the level.** Type it in the "Nível do líquido" (liquid level) field of the browser app, or pass `--fill-height`. A typed level wins over the photos.
+- **Duas linhas na parede.** A de cima é a linha de nível e a de baixo é a linha de sedimento. O app confirma isso pelo contorno lateral do tanque, que continua abaixo de uma linha da parede e termina na base do tanque. As linhas na foto mostram a linha de nível em azul-claro, e o relatório mostra o quanto o tanque está cheio. As parcelas de sedimento e líquido passam a se referir ao conteúdo abaixo da linha de nível.
+- **Sem certeza.** Se o contorno não puder ser conferido, ou se a única linha estiver acima da metade da altura do costado, o app pergunta. A página de marcação tem a ferramenta **Linha de nível** ao lado de **Borda**, **Linha de sedimento** e **Base**. Deixe-a vazia para um tanque cheio.
+- **Você sabe o nível.** Digite-o no campo "Nível do líquido (m), se souber" do app no navegador, ou passe `--fill-height`. Um nível digitado vale mais que as fotos.
 
-A tank that is not full and holds no sediment shows one line only, and so does a full tank with sediment. The app cannot tell these apart from one line, which is why a high single line triggers the question.
+Um tanque que não está cheio e não tem sedimento mostra uma linha só, e um tanque cheio com sedimento também. O app não consegue distinguir os dois casos com uma linha só, por isso uma única linha alta faz o app perguntar.
 
-## Method
+## Método
 
-1. **Palette to heat.** `palette.py` matches every pixel to its place on the camera palette and returns one number per pixel, 0 cold to 1 hot. It picks the palette by trying each known one and keeping the best fit.
-2. **Shell top.** The sky is the coldest region of an outdoor thermal image. Otsu thresholding separates it, a morphological opening removes railings and poles, and the upper edge of the remaining warm body is the shell top.
-3. **Sediment line.** A step filter compares the mean temperature of a strip above each pixel with a strip below. Going down each column from the shell top, the first strong step is a candidate. Candidates that join into a smooth chain across the wall form the line, gaps behind pipes and ladders included. A dynamic-programming pass then traces the ridge of the filter response along that chain.
-4. **Shell base.** The first clear edge under the sediment band in each column, fitted with a RANSAC quadratic, because the base of a cylinder projects to an arc.
-5. **Share of height.** In each column, `(base − line) / (base − top)`. This ratio holds for a level camera at any distance. For a tilted camera, the keystone warp restores it.
-6. **Wall angle.** The tank outlines, or the curve of the rim if an outline is out of frame, locate the tank axis in the image. Each column then maps to an angle around the tank. Photos merge into one profile of sediment height per degree of wall.
-7. **Camera positions.** For several photos without `--azimuth`, `registration.py` compares the wall's brightness pattern in three height bands between photos, at every possible angle between them. The sediment line acts as a gate: an angle at which two photos disagree about the sediment height on the same wall is ruled out. An unclear result goes to the placement page.
-8. **3D model.** Photos show the bed only at the wall. Inside the tank the model uses the smoothest surface that meets the wall heights, a soap film stretched over them. Its volume equals the tank floor area times the mean wall height.
+1. **Da paleta ao calor.** `palette.py` localiza cada pixel na paleta da câmera e devolve um número por pixel, de 0 (frio) a 1 (quente). Ele escolhe a paleta testando cada uma das conhecidas e ficando com a que melhor se ajusta.
+2. **Topo do costado.** O céu é a região mais fria de uma imagem térmica ao ar livre. Um limiar de Otsu separa o céu, uma abertura morfológica remove guarda-corpos e postes, e a borda superior do corpo quente que sobra é o topo do costado.
+3. **Linha de sedimento.** Um filtro de degrau compara a temperatura média de uma faixa acima de cada pixel com a de uma faixa abaixo. Descendo cada coluna a partir do topo do costado, o primeiro degrau forte é um candidato. Candidatos que se juntam numa cadeia suave ao longo da parede formam a linha, inclusive nos trechos escondidos atrás de tubulações e escadas. Uma passada de programação dinâmica traça então a crista da resposta do filtro ao longo dessa cadeia.
+4. **Base do costado.** A primeira borda clara abaixo da faixa de sedimento em cada coluna, ajustada por uma quadrática RANSAC, porque a base de um cilindro aparece como um arco.
+5. **Parcela da altura.** Em cada coluna, `(base − linha) / (base − topo)`. Essa razão vale para uma câmera nivelada a qualquer distância. Para uma câmera inclinada, a correção de perspectiva restaura a razão.
+6. **Ângulo da parede.** Os contornos do tanque, ou a curva da borda se um contorno estiver fora da imagem, localizam o eixo do tanque na imagem. Cada coluna corresponde então a um ângulo em volta do tanque. As fotos se juntam num só perfil de altura do sedimento por grau de parede.
+7. **Posições da câmera.** Para várias fotos sem `--azimuth`, `registration.py` compara o padrão de brilho da parede em três faixas de altura entre as fotos, em todos os ângulos possíveis entre elas. A linha de sedimento serve de filtro: um ângulo em que duas fotos discordam sobre a altura do sedimento no mesmo trecho de parede é descartado. Um resultado sem clareza vai para a página da planta.
+8. **Modelo 3D.** As fotos mostram o leito só junto à parede. No interior do tanque, o modelo usa a superfície mais suave que encontra as alturas da parede, como uma película de sabão esticada sobre elas. O volume dela é a área do piso do tanque vezes a altura média na parede.
 
-## Accuracy
+## Precisão
 
-`synthetic.py` ray-traces tanks with a known bed, which gives the tests a ground truth:
+`synthetic.py` simula por traçado de raios tanques com um leito conhecido, o que dá aos testes um valor verdadeiro:
 
-- Level beds from 8% to 60% of shell height: recovered within 1.5 percentage points.
-- Sediment hotter or colder than the liquid: same accuracy.
-- Camera tilted 18° at close range: 39.6% without correction, 29.7% with `--pitch 18` (truth 30%).
-- A tilted bed photographed from three sides: every measured degree of wall within 3 points of the truth.
+- Leitos nivelados de 8% a 60% da altura do costado: recuperados com erro de até 1,5 ponto percentual.
+- Sedimento mais quente ou mais frio que o líquido: mesma precisão.
+- Câmera inclinada 18° de perto: 39,6% sem correção, 29,7% com `--pitch 18` (valor real 30%).
+- Leito inclinado fotografado de três lados: todos os graus de parede medidos ficam a até 3 pontos do valor real.
+- Tanques parcialmente cheios: nível em 70% e sedimento em 25% lidos como 69,7% e 24,5%.
+- Encaixe de fotos, 102 execuções com duas a sete fotos por tanque: 78 fotos posicionadas sozinhas, cada uma a até 4° do valor real, e nenhuma posicionada errada. O encaixe recusou paredes lisas, paredes só com emendas espaçadas por igual e fotos de lados opostos.
 
-- Photo matching, 102 runs with two to seven photos per tank: 78 photos placed on their own, each within 4° of the truth, and none placed wrong. The matcher declined on plain walls, on walls with only evenly spaced seams, and on photos of opposite sides.
+Nas duas fotos de exemplo, as quatro paletas concordam com diferença de até 1 ponto (21,5 a 21,7% e 27,2 a 28,2%). O encaixe recusa esse par: as fotos têm no máximo uns 36° de parede em comum, e a concordância ali é fraca demais para confiar.
 
-On the two example photos, the four palettes agree within 1 point (21.5 to 21.7% and 27.2 to 28.2%). The matcher declines on this pair: the photos share about 36° of wall at best, and the agreement there is too weak to trust.
+## Limitações
 
-## Limits
+- **Só a parede.** Um monte ou buraco no meio do tanque não deixa marca na parede, e o modelo não consegue mostrá-lo.
+- **Encaixe de fotos.** O encaixe é cauteloso de propósito. Ele precisa de uma parede com manchas visíveis e de 40° de parede em comum, então espere que ele pergunte quando as fotos forem tiradas longe uma da outra. Uma posição errada coloca o sedimento do lado errado do modelo, o que é pior que uma pergunta.
+- **Parede não vista.** A parede que nenhuma foto cobre recebe a média da parede medida. O relatório desenha esse trecho como linha pontilhada.
+- **Confira as linhas na foto.** A porcentagem só vale se a linha verde estiver no topo do costado e a azul na base. Se a parede não mostrar linha de sedimento, o detector pode se prender à base do tanque, e a linha vermelha aparece onde a parede encontra o chão.
+- **Linha de nível.** A linha de nível só aparece se a parede vazia acima do líquido tiver temperatura diferente da parede molhada. Numa foto com linha de nível fraca, o tanque conta como cheio, e a parcela de sedimento no conteúdo sai baixa demais. Procure a linha azul-clara na foto ou digite o nível.
+- **Leitos finos.** Uma faixa mais fina que cerca de 3% da altura da imagem se mistura com a base do tanque. Chegue mais perto.
+- **Formato do tanque.** Cilindros verticais de fundo plano. Fundos cônicos ou abaulados precisam de outra fórmula de volume.
+- **Lente.** O app não corrige a distorção da lente. Lentes térmicas grande-angulares entortam as linhas perto das bordas da imagem em alguns pixels.
+- **Isolamento.** Um revestimento isolante esconde a temperatura da parede, e a linha junto com ela.
 
-- **Wall only.** A mound or pit in the middle of the tank leaves no trace on the wall, and the model cannot show it.
-- **Photo matching.** The matcher is cautious by design. It needs a wall with visible patches and 40° of shared wall, so expect it to ask you for photos taken far apart. A wrong position puts the sediment on the wrong side of the model, which is worse than a question.
-- **Unseen wall.** Wall that no photo covers takes the average of the measured wall. The report draws it as a dotted line.
-- **Check the overlay.** The percentage holds only if the green line sits on the shell top and the blue line on the shell base. If the wall shows no sediment line, the detector can latch onto the base of the tank, and the overlay shows the red line where the wall meets the ground.
-- **Fill line.** The fill line shows only if the empty wall above the liquid differs in temperature from the wetted wall. On a photo with a faint fill line the tank counts as full, and the sediment share of the contents comes out too low. Check the overlay for the light blue line, or type the level in.
-- **Thin beds.** A band thinner than about 3% of the image height blends into the tank base. Move closer.
-- **Tank shape.** Vertical cylinders with a flat floor. Cone or dished floors need a different volume formula.
-- **Lens.** The app applies no lens distortion correction. Wide-angle thermal lenses bend the lines near the frame edges by a few pixels.
-- **Insulation.** Cladding hides the wall temperature, and the line with it.
-
-## Use from Python
+## Uso pelo Python
 
 ```python
 from tank_sediment import PhotoOptions, analyse_photo, build_model
@@ -218,7 +220,7 @@ model.figure().show()
 model.write_obj("tank.obj")
 ```
 
-## Tests
+## Testes
 
 ```bash
 pip install pytest
