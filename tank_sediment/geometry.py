@@ -338,7 +338,7 @@ def complete_profile(profile: ViewProfile, blend_deg: int = 25) -> tuple[np.ndar
     """
     measured = ~np.isnan(profile.fraction)
     if not measured.any():
-        raise ValueError("No wall measurements to build a profile from.")
+        raise ValueError("Não há medidas da parede para montar o perfil.")
     mean = float(np.nanmean(profile.fraction))
     if measured.all():
         return _circular_smooth(profile.fraction, 5), measured

@@ -63,7 +63,10 @@ class WallDetection:
     right_edge: EdgeLine | None = None
     upper_lines: list[np.ndarray] = field(default_factory=list)  # lines above the sediment line (y per column). The last is the fill line
     shape: tuple[int, int] = (0, 0)
-    notes: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # messages for the person, in Portuguese
+    hand_marked: bool = False  # the person drew at least one of the lines
+    outline_doubt: bool = False  # rim or base uncertain
+    fill_doubt: bool = False  # the upper of two lines may be the fill line
 
     @property
     def fraction(self) -> np.ndarray:
@@ -200,7 +203,7 @@ def _sky_boundary(T: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     warm = cv2.morphologyEx(warm, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(warm)
     if n < 2:
-        raise DetectionError("No warm object stands out from the background.")
+        raise DetectionError("Nenhum objeto quente se destaca do fundo.")
     main = labels == (1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])))
     top0 = np.where(main.any(axis=0), main.argmax(axis=0), -1)
     return top0, main
@@ -360,8 +363,8 @@ def _find_bottom(
             cand_y.append(y)
     if len(cand_x) < max(8, 0.3 * len(xs)):
         raise DetectionError(
-            "The tank base is hidden or blends into the ground. "
-            "Pass --bottom-line with a few points along the base."
+            "A base do tanque está escondida ou se confunde com o chão. "
+            "Marque a base à mão (na linha de comando: --bottom-line)."
         )
     cx, cy = np.array(cand_x, float), np.array(cand_y, float)
     tol = max(2.0, 0.012 * h)
@@ -511,39 +514,42 @@ def _detect_with_hand_line(
     pts = np.array(sorted(p.interface_line), float)
     xa, xb = int(max(0, np.floor(pts[:, 0].min()))), int(min(w - 1, np.ceil(pts[:, 0].max())))
     if xb - xa < max(10, 0.1 * w):
-        raise DetectionError("Draw the sediment line from one side of the tank wall to the other (two points at least).")
+        raise DetectionError("Desenhe a linha de sedimento de um lado ao outro da parede do tanque (pelo menos dois pontos).")
     xs = np.arange(xa, xb + 1)
     rough = np.interp(xs, pts[:, 0], pts[:, 1]) if len(pts) > 1 else np.full(len(xs), pts[0, 1])
     interface, polarity, snapped = _snap_to_step(D, xs, rough, max(4, int(round(0.06 * h))), tau)
     if snapped:
-        notes.append("sediment line placed by hand, snapped to the nearest temperature step")
+        notes.append("linha de sedimento marcada à mão, ajustada ao degrau de temperatura mais próximo")
     else:
-        notes.append("sediment line placed by hand. No temperature step lies near it, so it is used exactly as drawn")
+        notes.append("linha de sedimento marcada à mão. Não há degrau de temperatura perto dela, então foi usada exatamente como desenhada")
 
     upper = []
     if p.fill_line:
         fill, _, fill_snapped = _snap_to_step(D, xs, _polyline(p.fill_line, xs.astype(float)), max(4, int(round(0.06 * h))), tau)
         upper.append(fill)
-        notes.append("fill line placed by hand" + (", snapped to the nearest temperature step" if fill_snapped else ", used exactly as drawn"))
+        notes.append("linha de nível marcada à mão" + (", ajustada ao degrau de temperatura mais próximo" if fill_snapped else ", usada exatamente como desenhada"))
 
     top0 = None
+    outline_doubt = False
     if p.top_line:
         top = _polyline(p.top_line, xs.astype(float))
-        notes.append("top line supplied by user")
+        notes.append("linha do topo marcada pelo usuário")
     else:
         top0, _ = _sky_boundary(T)
         top = _moving_average(_running_median(top0[xs].astype(float), max(7, 0.07 * w)), max(5, 0.03 * w))
     if p.bottom_line:
         bottom = _polyline(p.bottom_line, xs.astype(float))
-        notes.append("bottom line supplied by user")
+        notes.append("linha da base marcada pelo usuário")
     else:
         bottom, support = _find_bottom(D, xs, interface + half, half, 0.75 * tau)
         if support < 0.5:
-            notes.append(f"only {support:.0%} of columns agree on the tank base. Check the overlay and consider --bottom-line")
+            outline_doubt = True
+            notes.append(f"só {support:.0%} das colunas concordam sobre a base do tanque. "
+                         "Confira as linhas na foto e marque a base à mão se precisar")
 
     valid = (bottom - top >= max(3 * half, 0.1 * h)) & (interface > top + 1) & (interface < bottom)
     if valid.mean() < 0.5:
-        raise DetectionError("The hand-drawn lines are inconsistent: the sediment line must lie between the top and the base.")
+        raise DetectionError("As linhas marcadas à mão não batem: a linha de sedimento precisa ficar entre o topo e a base.")
     cols = xs[valid]
     rows_i = np.clip(np.round(interface[valid]).astype(int), 0, h - 1)
     contrast = float(np.median(np.abs(D[rows_i, cols]))) / span
@@ -556,6 +562,7 @@ def _detect_with_hand_line(
         polarity=polarity, contrast=contrast, noise=noise,
         left_edge=_silhouette(T, xa, -1, y0, y1, tau), right_edge=_silhouette(T, xb, +1, y0, y1, tau),
         upper_lines=upper, shape=(h, w), notes=notes,
+        hand_marked=True, outline_doubt=outline_doubt,
     )
 
 
@@ -567,7 +574,7 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
     lo, hi = np.percentile(T, [2, 98])
     span = float(hi - lo)
     if span < 0.05:
-        raise DetectionError("The image has almost no thermal contrast.")
+        raise DetectionError("A imagem quase não tem contraste térmico.")
     tau = p.min_contrast * span
     half = max(3, int(round(p.step_scale * h)))
     D = step_response(T, half, max(3, 0.02 * w))
@@ -598,8 +605,9 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
         fill, _, fill_snapped = _snap_to_step(D, fxs, _polyline(p.fill_line, fxs.astype(float)), max(4, int(round(0.06 * h))), tau)
         upper.append((fa, fb, fill))
         start = below(fa, fb, fill)
-        notes.append("fill line placed by hand" + (", snapped to the nearest temperature step" if fill_snapped else ", used exactly as drawn"))
+        notes.append("linha de nível marcada à mão" + (", ajustada ao degrau de temperatura mais próximo" if fill_snapped else ", usada exatamente como desenhada"))
     line = None
+    fill_doubt = False
     for k in range(p.skip_lines + 1):
         line = _trace_line(D, start, stop, tau, top0, p.min_run)
         if line is None:
@@ -614,16 +622,17 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
         if verdict == "yes":
             upper.append(line[:3])
             line = second
-            notes.append("fill line found above the sediment line")
+            notes.append("linha de nível encontrada acima da linha de sedimento")
         elif verdict == "maybe":
-            notes.append("a second line shows on the wall below this one, so this one may be the fill line. "
-                         "Mark the lines by hand to settle it")
+            fill_doubt = True
+            notes.append("há uma segunda linha na parede abaixo desta, então esta pode ser a linha de nível. "
+                         "Marque as linhas à mão para decidir")
     if line is None:
-        what = "sediment line" if not upper else f"thermal line number {len(upper) + 1}"
+        what = "linha de sedimento" if not upper else f"linha térmica número {len(upper) + 1}"
         raise DetectionError(
-            f"No {what} found on the tank wall. The liquid and sediment zones may be "
-            "at the same temperature. Try a lower --min-contrast, or shoot after the "
-            "tank has warmed or cooled for a few hours."
+            f"Nenhuma {what} encontrada na parede do tanque. O líquido e o sedimento podem estar "
+            "na mesma temperatura. Marque a linha à mão, ou fotografe depois que o tanque "
+            "esquentar ou esfriar por algumas horas."
         )
     xa, xb, path, polarity = line
     xs = np.arange(xa, xb + 1)
@@ -632,7 +641,7 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
     # shell top: the skyline with railings, posts and ladders smoothed away
     if p.top_line:
         top = _polyline(p.top_line, xs.astype(float))
-        notes.append("top line supplied by user")
+        notes.append("linha do topo marcada pelo usuário")
     else:
         top = _moving_average(_running_median(top0[xs].astype(float), max(7, 0.07 * w)), max(5, 0.03 * w))
 
@@ -641,23 +650,23 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
     if p.bottom_line:
         bottom = _polyline(p.bottom_line, xs.astype(float))
         base_support = 1.0
-        notes.append("bottom line supplied by user")
+        notes.append("linha da base marcada pelo usuário")
     elif split is not None:
         interface, bottom = split
         base_support = 1.0
-        notes.append("thin sediment band, resolved with the fine filter. Move closer for a firmer reading")
+        notes.append("camada fina de sedimento, lida com o filtro fino. Fotografe mais de perto para uma leitura mais firme")
     else:
         bottom, base_support = _find_bottom(D, xs, interface + half, half, 0.75 * tau)
         if base_support < 0.5:
             notes.append(
-                f"only {base_support:.0%} of columns agree on the tank base. "
-                "Check the overlay and consider --bottom-line"
+                f"só {base_support:.0%} das colunas concordam sobre a base do tanque. "
+                "Confira as linhas na foto e marque a base à mão se precisar"
             )
 
     min_wall = max(3 * half, 0.1 * h)
     valid = (bottom - top >= min_wall) & (interface > top + half) & (interface < bottom)
     if valid.mean() < 0.5:
-        raise DetectionError("The detected wall outline is inconsistent. Supply --top-line and --bottom-line.")
+        raise DetectionError("O contorno da parede encontrado não é coerente. Marque o topo e a base à mão.")
 
     # measurement quality
     cols = xs[valid]
@@ -673,10 +682,15 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
     right = _silhouette(T, xb, +1, y0, y1, tau)
 
     if not p.top_line and np.mean(top0[xs] <= 1) > 0.2:
-        notes.append("the tank top runs out of the frame, so the reading is too high. "
-                     "Reshoot with the rim in view, or pass --top-line")
+        notes.append("o topo do tanque sai da imagem, então a leitura fica alta demais. "
+                     "Fotografe de novo com a borda visível, ou marque o topo à mão")
     if np.mean(bottom >= h - 2) > 0.2:
-        notes.append("the tank base runs out of the frame. Reshoot with the base in view")
+        notes.append("a base do tanque sai da imagem. Fotografe de novo com a base visível")
+    outline_doubt = (
+        (not p.bottom_line and split is None and base_support < 0.5)
+        or (not p.top_line and np.mean(top0[xs] <= 1) > 0.2)
+        or np.mean(bottom >= h - 2) > 0.2
+    )
 
     det = WallDetection(
         x=xs,
@@ -693,5 +707,8 @@ def detect_wall(T: np.ndarray, params: DetectParams | None = None) -> WallDetect
         upper_lines=[np.interp(xs, np.arange(a, b + 1), pth, left=np.nan, right=np.nan) for a, b, pth in upper],
         shape=(h, w),
         notes=notes,
+        hand_marked=bool(p.top_line or p.bottom_line or p.fill_line),
+        outline_doubt=bool(outline_doubt),
+        fill_doubt=fill_doubt,
     )
     return det

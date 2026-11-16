@@ -20,9 +20,9 @@ Double-click the "Tank Sediment" shortcut, or `run.bat`. A black window opens an
 
 1. Drop the photos on the page, or click to choose them. Use one file for each spot you photographed the tank from.
 2. Type the tank diameter and shell height. The page remembers them for next time.
-3. Press **Analyse**.
+3. Press **Analisar** (Analyse).
 
-If the app cannot read a photo, the next page asks how many pictures the file holds and where the rim, sediment line and base are. With several photos it asks where each was taken, unless it can match them itself. The last page shows the report, with buttons to start a new analysis, download the 3D model and open the folder with the files. Each analysis goes into its own folder under `results`.
+If the app cannot read a photo, the next page asks how many pictures the file holds and where the rim, sediment line and base are. With several photos it asks where each was taken, unless it can match them itself. The last page shows the report, with buttons to start a new analysis, download the 3D model and open the folder with the files. Each analysis goes into its own folder under `resultados`.
 
 Close the black window to stop the app. The photos stay on your computer: the page talks only to a server on this machine.
 
@@ -41,7 +41,7 @@ The app asks. It opens a page in your browser with two questions for each photo 
 1. **How many pictures are in this file?** Thermal exports often place one scene side by side in several palettes. Set the count across and down until the yellow lines fall between the pictures.
 2. **Where are the tank's limits?** On the first picture, click along the rim, along the sediment line and along the base. Drag a point to move it.
 
-Press "Use these marks" and the analysis goes on with your answers. The app snaps your sediment line to the nearest temperature step. If no step lies near it, the app uses the line as you drew it, so you get a result either way.
+Press "Usar estas marcações" (Use these marks) and the analysis goes on with your answers. The app snaps your sediment line to the nearest temperature step. If no step lies near it, the app uses the line as you drew it, so you get a result either way.
 
 The app asks on its own if a file gives no reading, if the pictures in a file disagree by more than 3 points, or if it is unsure where the rim or base is. `--mark always` opens the page for every photo, and `--mark never` turns it off.
 
@@ -74,11 +74,11 @@ The output folder holds:
 
 | File | Content |
 |---|---|
-| `report.html` | Percentages, volumes, the 3D model, the wall profile and the detection overlays, in one page that opens offline |
-| `overlay_N_<photo>.png` | Each photo with the shell top (green), sediment line (red) and shell base (blue) drawn on it |
-| `tank_model.html` | The interactive 3D model on its own |
-| `tank_model.obj` + `.mtl` | The same model as a mesh for CAD or Blender, in metres |
-| `results.json` | Every number, including the sediment height for each degree of wall |
+| `relatorio.html` | Percentages, volumes, the 3D model, the wall profile and the detection overlays, in one page that opens offline |
+| `linhas_N_<photo>.png` | Each photo with the shell top (green), fill line (light blue), sediment line (red) and shell base (blue) drawn on it |
+| `modelo_tanque.html` | The interactive 3D model on its own |
+| `modelo_tanque.obj` + `.mtl` | The same model as a mesh for CAD or Blender, in metres |
+| `resultados.json` | Every number, including the sediment height for each degree of wall |
 
 ## Several photos of one tank
 
@@ -92,7 +92,7 @@ The app has to know where each photo was taken. It gets that in three steps, and
 
 1. **You say so.** `--azimuth 0 -45` gives the camera positions in degrees. The angle is counter-clockwise seen from above, so a positive angle means you walked to your right as you face the tank. Pick any direction for 0.
 2. **The app matches the photos.** Photos that share a stretch of wall show the same paint patches and plate marks there, and the same sediment line. The app slides one photo's strip of wall around the tank against the others and looks for the position where the shared stretch agrees. It accepts a match only if the agreement is strong, covers 40° of wall or more, and beats every other position by a clear margin.
-3. **The app asks you.** If no match is clear, it opens a page in your browser with a top-down plan of the tank. Drag each numbered camera to the spot you stood on. A shaded strip inside the tank shows the sediment each photo sees, and a line under the plan reports how well overlapping photos agree. Press "Use these positions" and the analysis finishes in the terminal.
+3. **The app asks you.** If no match is clear, it opens a page in your browser with a top-down plan of the tank. Drag each numbered camera to the spot you stood on. A shaded strip inside the tank shows the sediment each photo sees, and a line under the plan reports how well overlapping photos agree. Press "Usar estas posições" (Use these positions) and the analysis finishes in the terminal.
 
 ```
 Camera positions
@@ -162,8 +162,8 @@ Check the overlay afterwards. The red line has to sit on the step you meant, and
 The wall above the liquid holds no liquid behind it, so it sits at a different temperature and a second line shows: the fill line. The app looks for it on every photo.
 
 - **Two lines on the wall.** The upper one is the fill line and the lower one the sediment line. The app confirms this with the tank's side outline, which carries on below a line on the wall and stops at the tank base. The overlay draws the fill line in light blue, and the report shows how full the tank is. Sediment and liquid shares then refer to the contents below the fill line.
-- **Cannot tell.** If the outline cannot be checked, or the only line sits above half the shell height, the app asks. The marking page has a **Fill line** tool next to rim, sediment line and base. Leave it empty for a full tank.
-- **You know the level.** Type it in the "Liquid level" field of the browser app, or pass `--fill-height`. A typed level wins over the photos.
+- **Cannot tell.** If the outline cannot be checked, or the only line sits above half the shell height, the app asks. The marking page has a **Linha de nível** (fill line) tool next to rim, sediment line and base. Leave it empty for a full tank.
+- **You know the level.** Type it in the "Nível do líquido" (liquid level) field of the browser app, or pass `--fill-height`. A typed level wins over the photos.
 
 A tank that is not full and holds no sediment shows one line only, and so does a full tank with sediment. The app cannot tell these apart from one line, which is why a high single line triggers the question.
 

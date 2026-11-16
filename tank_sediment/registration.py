@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .geometry import N_BINS, ViewProfile
+from .text import fmt
 
 MIN_OVERLAP_DEG = 30  # shared wall needed before two photos can be compared at all
 SURE_OVERLAP_DEG = 40  # shared wall needed to trust a match without asking
@@ -46,8 +47,8 @@ class Match:
 
     def describe(self) -> str:
         return (
-            f"wall pattern agreement {self.score:.2f} over {self.overlap_deg} degrees of shared wall, "
-            f"lead over the next best position {self.margin:.2f}"
+            f"concordância do padrão da parede {fmt(self.score, 2)} em {self.overlap_deg} graus de parede em comum, "
+            f"vantagem sobre a próxima melhor posição {fmt(self.margin, 2)}"
         )
 
 

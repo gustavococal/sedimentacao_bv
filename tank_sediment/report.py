@@ -1,4 +1,4 @@
-"""Overlay images, JSON results and the HTML report."""
+"""Overlay images, JSON results and the HTML report (in Portuguese)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,10 @@ from .analysis import PanelResult, PhotoResult
 from .geometry import N_BINS
 from .model3d import TankModel
 from .plan import PLAN_CSS, plan_data, plan_script
+from .text import fmt, fmt_g, signed_angle
+
+# Output file names, as the person sees them in the results folder
+REPORT_FILE, RESULTS_FILE, MODEL_FILE, MODEL_PAGE = "relatorio.html", "resultados.json", "modelo_tanque.obj", "modelo_tanque.html"
 
 GREEN, RED, BLUE = (80, 220, 80), (40, 40, 235), (235, 150, 40)  # BGR
 
@@ -24,7 +28,7 @@ def draw_overlay(pr: PanelResult, min_width: int = 760) -> np.ndarray:
     img = cv2.resize(pr.image, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
     if not pr.ok:
         cv2.rectangle(img, (0, 0), (img.shape[1] - 1, 34), (0, 0, 0), -1)
-        cv2.putText(img, "no reading", (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (60, 60, 255), 2, cv2.LINE_AA)
+        cv2.putText(img, "sem leitura", (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (60, 60, 255), 2, cv2.LINE_AA)
         return img
 
     d = pr.detection
@@ -46,9 +50,9 @@ def draw_overlay(pr: PanelResult, min_width: int = 760) -> np.ndarray:
     cv2.polylines(img, [pts(d.bottom)], False, BLUE, 2, cv2.LINE_AA)
     cv2.polylines(img, [pts(d.interface)], False, RED, 3, cv2.LINE_AA)
 
-    label = f"sediment {100 * pr.fraction:.1f}% of shell height  ({pr.palette.get('palette', '?')})"
+    label = f"sedimento {fmt(100 * pr.fraction, 1)}% da altura  ({pr.palette.get('palette', '?')})"
     if d.liquid_level is not None:
-        label = f"fill {100 * d.liquid_level:.1f}%  " + label
+        label = f"enchimento {fmt(100 * d.liquid_level, 1)}%  " + label
     (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.62, 2)
     y0 = img.shape[0] - 12
     cv2.rectangle(img, (6, y0 - th - 10), (16 + tw, y0 + 6), (0, 0, 0), -1)
@@ -98,7 +102,7 @@ def results_dict(photos: list[PhotoResult], model: TankModel) -> dict:
                 d = p.detection
                 frame.update(
                     sediment_pct_of_shell_height=round(100 * p.fraction, 1),
-                    liquid_zone="hotter than sediment" if d.polarity > 0 else "colder than sediment",
+                    liquid_zone="mais quente que o sedimento" if d.polarity > 0 else "mais frio que o sedimento",
                     line_contrast=round(d.contrast, 3),
                     contrast_to_noise=round(d.contrast / max(d.noise, 1e-4), 1),
                     columns=[int(d.x[0]), int(d.x[-1])],
@@ -134,19 +138,20 @@ def profile_figure(photos: list[PhotoResult], model: TankModel):
     for i, photo in enumerate(p for p in photos if p.ok):
         fig.add_trace(
             go.Scatter(x=angle, y=photo.wall_profile.fraction * model.height, mode="lines",
-                       line=dict(width=1.5), name=f"Photo {i + 1}", connectgaps=False)
+                       line=dict(width=1.5), name=f"Foto {i + 1}", connectgaps=False)
         )
     fig.add_trace(
         go.Scatter(x=angle, y=np.where(model.measured, model.wall_height, np.nan), mode="lines",
-                   line=dict(color="#e4002b", width=4), name="Measured", connectgaps=False)
+                   line=dict(color="#e4002b", width=4), name="Medido", connectgaps=False)
     )
     fig.add_trace(
         go.Scatter(x=angle, y=np.where(~model.measured, model.wall_height, np.nan), mode="lines",
-                   line=dict(color="#e4002b", width=2, dash="dot"), name="Assumed", connectgaps=False)
+                   line=dict(color="#e4002b", width=2, dash="dot"), name="Estimado", connectgaps=False)
     )
     fig.update_layout(
-        xaxis=dict(title="Angle around the tank (degrees)", range=[0, 359], dtick=45),
-        yaxis=dict(title="Sediment height at the wall (m)", range=[0, model.height]),
+        xaxis=dict(title="Ângulo em volta do tanque (graus)", range=[0, 359], dtick=45),
+        yaxis=dict(title="Altura do sedimento na parede (m)", range=[0, model.height]),
+        separators=",.",
         height=320, margin=dict(l=60, r=20, t=20, b=50), legend=dict(orientation="h", y=1.12),
         template="plotly_white",
     )
@@ -181,8 +186,7 @@ ul{margin:6px 0 0 18px;padding:0}
 """ + PLAN_CSS
 
 
-def _angle(deg: float) -> str:
-    return "0°" if round(deg) == 0 else f"{deg:+.0f}°"
+_angle = signed_angle
 
 
 def _positions_section(photos: list[PhotoResult]) -> list[str]:
@@ -191,15 +195,15 @@ def _positions_section(photos: list[PhotoResult]) -> list[str]:
     if len(usable) < 2:
         return []
     rows = "".join(
-        f"<tr><td>Photo {i + 1}</td><td>{html.escape(p.path.name)}</td><td>{_angle(p.azimuth_deg)}</td>"
+        f"<tr><td>Foto {i + 1}</td><td>{html.escape(p.path.name)}</td><td>{_angle(p.azimuth_deg)}</td>"
         f"<td>{html.escape(p.azimuth_source)}</td></tr>"
         for i, p in usable
     )
     return [
-        "<h2>Camera positions</h2><div class='card'><div class='plan-static'><div id='plan'></div>",
-        "<div><p style='margin-top:0'>Top-down view. Each shaded strip is the sediment one photo shows on the wall. "
-        "A thicker strip means a higher bed. Strips from photos of the same wall should agree.</p>",
-        f"<table><tr><th>Photo</th><th>File</th><th>Angle</th><th>Source</th></tr>{rows}</table></div></div>",
+        "<h2>Posições da câmera</h2><div class='card'><div class='plan-static'><div id='plan'></div>",
+        "<div><p style='margin-top:0'>Vista de cima. Cada faixa colorida é o sedimento que uma foto mostra na parede. "
+        "Faixa mais grossa quer dizer camada mais alta. Fotos da mesma parte da parede devem concordar.</p>",
+        f"<table><tr><th>Foto</th><th>Arquivo</th><th>Ângulo</th><th>Origem</th></tr>{rows}</table></div></div>",
         plan_script(plan_data(photos, thumbnails=False), "plan", False),
         "</div>",
     ]
@@ -209,77 +213,78 @@ def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, 
     """Write a self-contained HTML report."""
     s = model.summary()
     if any(p.ok and p.liquid_level is not None for p in photos):
-        fill_source = "fill line read from the photos"
+        fill_source = "linha de nível lida nas fotos"
     elif s["fill_pct_of_shell_height"] >= 99.95:
-        fill_source = "no fill line found, tank taken as full"
+        fill_source = "nenhuma linha de nível encontrada, tanque considerado cheio"
     else:
-        fill_source = "level typed in"
+        fill_source = "nível digitado"
     fig3d = model.figure()
     parts = [
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
+        "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
-        f"<title>Tank sediment report</title><style>{_CSS}</style></head><body><main>",
-        "<h1>Tank sediment report</h1>",
-        f"<p class='sub'>Tank {s['diameter_m']:g} m diameter × {s['shell_height_m']:g} m shell height, "
-        f"liquid surface at {s['fill_height_m']:g} m. {len([p for p in photos if p.ok])} photo(s) used.</p>",
+        f"<title>Relatório de sedimento do tanque</title><style>{_CSS}</style></head><body><main>",
+        "<h1>Relatório de sedimento do tanque</h1>",
+        f"<p class='sub'>Tanque de {fmt_g(s['diameter_m'])} m de diâmetro × {fmt_g(s['shell_height_m'])} m de altura do costado, "
+        f"nível do líquido a {fmt_g(s['fill_height_m'])} m. {len([p for p in photos if p.ok])} foto(s) usada(s).</p>",
         "<div class='tiles'>",
-        f"<div class='tile key'><b>{s['sediment_pct_of_contents']:.1f}%</b><span>sediment, share of tank contents</span></div>",
-        f"<div class='tile'><b>{s['liquid_pct_of_contents']:.1f}%</b><span>liquid, share of tank contents</span></div>",
-        f"<div class='tile'><b>{s['sediment_volume_m3']:,.1f} m³</b><span>sediment volume</span></div>",
-        f"<div class='tile'><b>{s['liquid_volume_m3']:,.1f} m³</b><span>liquid volume</span></div>",
-        f"<div class='tile'><b>{s['sediment_height_mean_m']:.2f} m</b><span>mean sediment height "
-        f"(measured range {s['sediment_height_min_m']:.2f} to {s['sediment_height_max_m']:.2f} m)</span></div>",
-        f"<div class='tile'><b>{s['fill_pct_of_shell_height']:.0f}%</b><span>filled: liquid surface at "
-        f"{s['fill_height_m']:g} m of {s['shell_height_m']:g} m ({fill_source})</span></div>",
-        f"<div class='tile'><b>{s['sediment_pct_of_capacity']:.1f}%</b><span>sediment, share of the whole tank</span></div>",
-        f"<div class='tile'><b>{s['wall_measured_deg']}°</b><span>of the wall seen in photos, out of 360°</span></div>",
+        f"<div class='tile key'><b>{fmt(s['sediment_pct_of_contents'], 1)}%</b><span>sedimento, parte do conteúdo do tanque</span></div>",
+        f"<div class='tile'><b>{fmt(s['liquid_pct_of_contents'], 1)}%</b><span>líquido, parte do conteúdo do tanque</span></div>",
+        f"<div class='tile'><b>{fmt(s['sediment_volume_m3'], 1)} m³</b><span>volume de sedimento</span></div>",
+        f"<div class='tile'><b>{fmt(s['liquid_volume_m3'], 1)} m³</b><span>volume de líquido</span></div>",
+        f"<div class='tile'><b>{fmt(s['sediment_height_mean_m'], 2)} m</b><span>altura média do sedimento "
+        f"(medida entre {fmt(s['sediment_height_min_m'], 2)} e {fmt(s['sediment_height_max_m'], 2)} m)</span></div>",
+        f"<div class='tile'><b>{s['fill_pct_of_shell_height']:.0f}%</b><span>enchimento: líquido a "
+        f"{fmt_g(s['fill_height_m'])} m de {fmt_g(s['shell_height_m'])} m ({fill_source})</span></div>",
+        f"<div class='tile'><b>{fmt(s['sediment_pct_of_capacity'], 1)}%</b><span>sedimento, parte do tanque inteiro</span></div>",
+        f"<div class='tile'><b>{s['wall_measured_deg']}°</b><span>da parede vistos nas fotos, de 360°</span></div>",
         "</div>",
-        "<h2>3D model</h2><div class='card'>",
+        "<h2>Modelo 3D</h2><div class='card'>",
         fig3d.to_html(full_html=False, include_plotlyjs=plotly_js, config={"displaylogo": False}),
         "</div>",
         *_positions_section(photos),
-        "<h2>Sediment height around the wall</h2><div class='card'>",
+        "<h2>Altura do sedimento em volta da parede</h2><div class='card'>",
         profile_figure(photos, model).to_html(full_html=False, include_plotlyjs=False, config={"displaylogo": False}),
         "</div>",
-        "<h2>Detection in each photo</h2>",
-        "<p class='legend'><span><i style='background:#50dc50'></i>shell top</span>"
-        "<span><i style='background:#00e5ff'></i>fill line, if the tank is not full</span>"
-        "<span><i style='background:#eb2828'></i>sediment line</span>"
-        "<span><i style='background:#2896eb'></i>shell base</span></p>",
+        "<h2>Detecção em cada foto</h2>",
+        "<p class='legend'><span><i style='background:#50dc50'></i>borda (topo do costado)</span>"
+        "<span><i style='background:#00e5ff'></i>linha de nível, se o tanque não estiver cheio</span>"
+        "<span><i style='background:#eb2828'></i>linha de sedimento</span>"
+        "<span><i style='background:#2896eb'></i>base do costado</span></p>",
     ]
     for i, photo in enumerate(photos, 1):
-        parts.append(f"<div class='card' style='margin-bottom:16px'><b>Photo {i}: {html.escape(photo.path.name)}</b>")
+        parts.append(f"<div class='card' style='margin-bottom:16px'><b>Foto {i}: {html.escape(photo.path.name)}</b>")
         if photo.ok:
             parts.append(
-                f" &nbsp; sediment {100 * photo.fraction:.1f}% of shell height, camera at {_angle(photo.azimuth_deg)}"
+                f" &nbsp; sedimento a {fmt(100 * photo.fraction, 1)}% da altura do costado, câmera em {_angle(photo.azimuth_deg)}"
             )
-        parts.append(f"<img alt='Detection overlay for photo {i}' src='{_image_data_uri(photo_overlay(photo))}' style='margin-top:10px'>")
-        parts.append("<table><tr><th>Frame</th><th>Palette</th><th>Sediment, % of shell height</th><th>Line contrast / noise</th><th>Notes</th></tr>")
+        parts.append(f"<img alt='Linhas encontradas na foto {i}' src='{_image_data_uri(photo_overlay(photo))}' style='margin-top:10px'>")
+        parts.append("<table><tr><th>Imagem</th><th>Paleta</th><th>Sedimento, % da altura do costado</th>"
+                     "<th>Contraste da linha / ruído</th><th>Observações</th></tr>")
         for p in photo.panels:
             if p.ok:
                 d = p.detection
-                notes = "; ".join(d.notes + ([p.palette["warning"]] if "warning" in p.palette else [])) or "none"
+                notes = "; ".join(d.notes + ([p.palette["warning"]] if "warning" in p.palette else [])) or "nenhuma"
                 parts.append(
                     f"<tr><td>{p.panel.index + 1}</td><td>{html.escape(str(p.palette.get('palette')))}</td>"
-                    f"<td>{100 * p.fraction:.1f}</td><td>{d.contrast / max(d.noise, 1e-4):.0f}×</td>"
+                    f"<td>{fmt(100 * p.fraction, 1)}</td><td>{d.contrast / max(d.noise, 1e-4):.0f}×</td>"
                     f"<td>{html.escape(notes)}</td></tr>"
                 )
             else:
                 parts.append(
                     f"<tr><td>{p.panel.index + 1}</td><td>{html.escape(str(p.palette.get('palette')))}</td>"
-                    f"<td colspan='3' class='warn'>{html.escape(p.error or 'failed')}</td></tr>"
+                    f"<td colspan='3' class='warn'>{html.escape(p.error or 'falhou')}</td></tr>"
                 )
         parts.append("</table></div>")
     parts += [
-        "<h2>How to read these numbers</h2><div class='card'><ul>",
-        "<li>The camera sees the sediment only where it touches the wall. Inside the tank the model "
-        "uses the smoothest surface that meets the measured wall heights.</li>",
-        "<li>Wall that no photo covered takes the average of the measured wall (dotted red line). "
-        "Photos from more sides shrink that assumption.</li>",
-        "<li>The app looks for a fill line above the sediment line. If it finds one, the liquid reaches "
-        "that line. If it finds none, the tank counts as full, unless a liquid level was typed in.</li>",
-        "<li>Check the overlays above. The green and blue lines must sit on the shell top and base for "
-        "the percentage to hold.</li>",
+        "<h2>Como ler estes números</h2><div class='card'><ul>",
+        "<li>A câmera vê o sedimento só onde ele encosta na parede. No meio do tanque o modelo "
+        "usa a superfície mais lisa que passa pelas alturas medidas na parede.</li>",
+        "<li>A parte da parede que nenhuma foto mostrou recebe a média da parede medida (linha vermelha pontilhada). "
+        "Fotos de mais lados reduzem essa estimativa.</li>",
+        "<li>O app procura uma linha de nível acima da linha de sedimento. Se encontrar, o líquido vai até "
+        "essa linha. Se não encontrar, o tanque conta como cheio, a menos que um nível tenha sido digitado.</li>",
+        "<li>Confira as linhas nas fotos acima. As linhas verde e azul precisam ficar na borda e na base do costado "
+        "para a porcentagem valer.</li>",
         "</ul></div></main></body></html>",
     ]
     Path(path).write_text("".join(parts), encoding="utf-8")
@@ -292,16 +297,16 @@ def write_outputs(out_dir: str | Path, photos: list[PhotoResult], model: TankMod
     out.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
     for i, photo in enumerate(photos, 1):
-        p = out / f"overlay_{i}_{photo.path.stem}.png"
+        p = out / f"linhas_{i}_{photo.path.stem}.png"
         cv2.imwrite(str(p), photo_overlay(photo))
         written[f"overlay_{i}"] = p
-    written["results"] = out / "results.json"
+    written["results"] = out / RESULTS_FILE
     written["results"].write_text(json.dumps(results_dict(photos, model), indent=2))
-    written["model_obj"] = out / "tank_model.obj"
+    written["model_obj"] = out / MODEL_FILE
     model.write_obj(written["model_obj"])
-    written["model_html"] = out / "tank_model.html"
-    model.figure("Tank sediment model").write_html(str(written["model_html"]), include_plotlyjs=plotly_js)
+    written["model_html"] = out / MODEL_PAGE
+    model.figure("Modelo de sedimento do tanque").write_html(str(written["model_html"]), include_plotlyjs=plotly_js)
     if report:
-        written["report"] = out / "report.html"
+        written["report"] = out / REPORT_FILE
         write_report(written["report"], photos, model, plotly_js)
     return written

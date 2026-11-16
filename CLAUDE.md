@@ -10,4 +10,7 @@ Python app that reads infrared photos of a tank and reports the share of settled
 - The app must give a result for any photo. If a detector cannot read something, ask the person on a browser page (see `marking.py`, `placement.py`) instead of failing.
 - Verify detection changes on the photos in `examples/` and on synthetic tanks from `tank_sediment/synthetic.py`.
 - Do not edit `run.bat`. Installed copies update themselves while it is running, and Windows reads a running batch file by position, so a changed file can run stray commands. Put new start-up behaviour in Python (`cli.py`).
+- Everything the person sees is in Brazilian Portuguese: pages, report, overlays, console messages, errors and command-line help. Numbers shown to the person use a decimal comma (`text.fmt`). Overlay labels drawn with OpenCV must stay plain ASCII, because OpenCV cannot draw accents. Code, comments, option names and JSON keys stay in English.
+- Write commit subject lines in Portuguese. Installed copies print them in the app window when they update.
+- Logic must never depend on the wording of a message. Use flags such as `WallDetection.hand_marked`.
 - Double-click use goes through the browser app in `webapp.py`. Every feature the command line gets needs a way to reach it from that page.

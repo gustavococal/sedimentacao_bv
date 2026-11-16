@@ -27,7 +27,8 @@ from .detect import DetectionError
 from .marking import apply_marks, marking_page, parse_marks
 from .placement import placement_page
 from .registration import Registration, register_views
-from .report import write_outputs
+from .report import MODEL_FILE, REPORT_FILE, write_outputs
+from .text import fmt
 
 MAX_UPLOAD = 150_000_000  # bytes of JSON per request
 _TYPES = {".html": "text/html; charset=utf-8", ".png": "image/png", ".json": "application/json",
@@ -37,7 +38,7 @@ _TYPES = {".html": "text/html; charset=utf-8", ".png": "image/png", ".json": "ap
 class TankApp:
     """One analysis at a time, walked through its steps: home, mark, place, done."""
 
-    def __init__(self, out_root: str | Path = "results") -> None:
+    def __init__(self, out_root: str | Path = "resultados") -> None:
         self.out_root = Path(out_root)
         self.lock = threading.Lock()
         self.step = "home"
@@ -57,26 +58,26 @@ class TankApp:
         """Save the uploaded photos, read them, and say which page comes next."""
         diameter, height = float(body["diameter"]), float(body["height"])
         if not (diameter > 0 and height > 0):
-            raise ValueError("Diameter and height must be greater than zero.")
+            raise ValueError("O diâmetro e a altura precisam ser maiores que zero.")
         fill = body.get("fill_height")
         fill = float(fill) if fill not in (None, "") else None
         if fill is not None and not 0 < fill <= height:
-            raise ValueError("The liquid level must lie between zero and the shell height.")
+            raise ValueError("O nível do líquido precisa ficar entre zero e a altura do costado.")
         uploads = body.get("photos") or []
         if not uploads:
-            raise ValueError("Add at least one photo.")
+            raise ValueError("Adicione pelo menos uma foto.")
 
         run_dir = self.out_root / time.strftime("%Y-%m-%d_%H%M%S")
-        (run_dir / "photos").mkdir(parents=True, exist_ok=True)
+        (run_dir / "fotos").mkdir(parents=True, exist_ok=True)
         photos = []
         for n, item in enumerate(uploads, 1):
-            name = re.sub(r"[^\w.\- ]", "_", Path(str(item["name"])).name) or f"photo{n}"
-            path = run_dir / "photos" / f"{n:02d}_{name}"
+            name = re.sub(r"[^\w.\- ]", "_", Path(str(item["name"])).name) or f"foto{n}"
+            path = run_dir / "fotos" / f"{n:02d}_{name}"
             path.write_bytes(base64.b64decode(item["data"]))
             try:
                 photos.append(analyse_photo(path, PhotoOptions(), diameter=diameter, height=height))
             except ValueError:
-                raise ValueError(f"{item['name']} is not a picture the app can open. Use PNG, JPG or WebP.") from None
+                raise ValueError(f"{item['name']} não é uma imagem que o app consiga abrir. Use PNG, JPG ou WebP.") from None
 
         self.run_dir, self.photos = run_dir, photos
         self.settings = {"diameter": diameter, "height": height, "fill_height": fill}
@@ -84,7 +85,7 @@ class TankApp:
         reasons = {i: needs_help(p) for i, p in enumerate(photos)}
         reasons = {i: r for i, r in reasons.items() if r}
         if body.get("mark_always"):
-            reasons = {i: reasons.get(i) or ["You chose to mark every photo yourself."] for i in range(len(photos))}
+            reasons = {i: reasons.get(i) or ["Você escolheu marcar todas as fotos."] for i in range(len(photos))}
         return self._after_reading(reasons)
 
     def _after_reading(self, reasons: dict[int, list[str]]) -> str:
@@ -100,7 +101,7 @@ class TankApp:
                 return "/place"
             for i in usable:
                 self.photos[i].azimuth_deg = float(self.registration.azimuths[i])
-                self.photos[i].azimuth_source = "reference photo" if i == usable[0] else "matched from the wall pattern"
+                self.photos[i].azimuth_source = "foto de referência" if i == usable[0] else "encaixada pelo padrão da parede"
         return self._finish()
 
     def submit(self, body: dict) -> str:
@@ -113,18 +114,18 @@ class TankApp:
                 self.photos[i] = analyse_photo(old.path, apply_marks(old.options, answer), **self._size())
                 if not self.photos[i].ok:
                     errors = sorted({p.error for p in self.photos[i].panels if p.error})
-                    still[i] = ["Still no reading with these marks. Draw all three lines. " + " ".join(errors)]
+                    still[i] = ["Ainda sem leitura com estas marcações. Desenhe as três linhas: borda, sedimento e base. " + " ".join(errors)]
             return self._after_reading(still)
         if self.step == "place":
             valid = {i for i, p in enumerate(self.photos) if p.ok}
             positions = {int(p["index"]): float(p["azimuth"]) for p in body["positions"]}
             if set(positions) != valid or not all(-360 <= a <= 360 for a in positions.values()):
-                raise ValueError("positions do not match the photos")
+                raise ValueError("as posições não correspondem às fotos")
             for i, angle in positions.items():
                 self.photos[i].azimuth_deg = (angle + 180) % 360 - 180
-                self.photos[i].azimuth_source = "placed by hand"
+                self.photos[i].azimuth_source = "posicionada à mão"
             return self._finish()
-        raise ValueError("There is nothing to answer on this page. Start again from the first page.")
+        raise ValueError("Não há nada a responder nesta página. Comece de novo pela primeira página.")
 
     def _size(self) -> dict:
         return {"diameter": self.settings["diameter"], "height": self.settings["height"]}
@@ -153,9 +154,11 @@ class TankApp:
             s = self.summary
             return (
                 _RESULT.replace("__FOLDER__", _escape(str(self.run_dir.resolve())))
-                .replace("__SEDIMENT__", f"{s['sediment_pct_of_contents']:.1f}")
-                .replace("__LIQUID__", f"{s['liquid_pct_of_contents']:.1f}")
+                .replace("__SEDIMENT__", fmt(s["sediment_pct_of_contents"], 1))
+                .replace("__LIQUID__", fmt(s["liquid_pct_of_contents"], 1))
                 .replace("__FILL__", f"{s['fill_pct_of_shell_height']:.0f}")
+                .replace("__REPORT__", REPORT_FILE)
+                .replace("__MODEL__", MODEL_FILE)
             )
         return None
 
@@ -220,7 +223,7 @@ def make_server(app: TankApp, port: int = 0) -> ThreadingHTTPServer:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if length > MAX_UPLOAD:
-                    raise ValueError("The photos are too large to send in one go. Use fewer or smaller files.")
+                    raise ValueError("As fotos são grandes demais para enviar de uma vez. Use menos arquivos ou arquivos menores.")
                 body = json.loads(self.rfile.read(length)) if length else {}
                 with app.lock:
                     if path == "/api/start":
@@ -239,7 +242,7 @@ def make_server(app: TankApp, port: int = 0) -> ThreadingHTTPServer:
 
 def run_app(
     port: int = 8765,
-    out_root: str | Path = "results",
+    out_root: str | Path = "resultados",
     open_browser: bool = True,
     on_ready: Callable[[str], None] | None = None,
 ) -> None:
@@ -250,8 +253,8 @@ def run_app(
     except OSError:  # the usual port is taken, perhaps by a copy that is already open
         server = make_server(app, 0)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"Tank sediment analyzer {__version__} is running at {url}")
-    print("Leave this window open while you use the app. Close it to stop the app.")
+    print(f"Analisador de sedimento de tanques {__version__} rodando em {url}")
+    print("Deixe esta janela aberta enquanto usa o app. Feche-a para encerrar o app.")
     if on_ready:
         on_ready(url)
     if open_browser:
@@ -277,9 +280,9 @@ button{font:inherit;cursor:pointer}
 .plain{padding:8px 14px;border:1px solid #b9c1c7;border-radius:8px;background:#fff;color:var(--ink);text-decoration:none;display:inline-block}
 """
 
-_HOME = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+_HOME = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tank sediment analyzer</title>
+<title>Analisador de sedimento de tanques</title>
 <style>""" + _STYLE + """
 main{max-width:760px;margin:0 auto;padding:28px 16px 48px}
 h1{font-size:26px;margin:0 0 4px}
@@ -304,29 +307,29 @@ input[type=number]{display:block;width:100%;margin-top:4px;padding:9px 10px;font
 .hint{color:var(--muted);font-size:14px;margin:10px 0 0}
 footer{color:var(--muted);font-size:13px;margin-top:18px}
 </style></head><body><main>
-<h1>Tank sediment analyzer</h1>
-<p class="sub">Measures the settled sediment in a tank from infrared photos.</p>
+<h1>Analisador de sedimento de tanques</h1>
+<p class="sub">Mede o sedimento decantado em um tanque a partir de fotos infravermelhas.</p>
 
 <div class="card">
-  <h2>1. Photos of the tank</h2>
-  <div id="drop" tabindex="0" role="button" aria-label="Choose photos">Drop the photos here, or <b>click to choose them</b></div>
+  <h2>1. Fotos do tanque</h2>
+  <div id="drop" tabindex="0" role="button" aria-label="Escolher fotos">Solte as fotos aqui, ou <b>clique para escolher</b></div>
   <input id="pick" type="file" accept="image/*" multiple hidden>
   <ul id="list"></ul>
-  <p class="hint">One file for each spot you photographed the tank from. A file may hold the same picture in several palettes.</p>
+  <p class="hint">Um arquivo para cada lugar de onde você fotografou o tanque. Um arquivo pode ter a mesma imagem em várias paletas.</p>
 </div>
 
 <div class="card">
-  <h2>2. Size of the tank</h2>
+  <h2>2. Tamanho do tanque</h2>
   <div class="fields">
-    <label>Diameter (m)<input id="diameter" type="number" min="0" step="any" inputmode="decimal"></label>
-    <label>Shell height (m)<input id="height" type="number" min="0" step="any" inputmode="decimal"></label>
-    <label>Liquid level (m), if you know it<input id="fill" type="number" min="0" step="any" inputmode="decimal" placeholder="read from the photos"></label>
+    <label>Diâmetro (m)<input id="diameter" type="number" min="0" step="any" inputmode="decimal"></label>
+    <label>Altura do costado (m)<input id="height" type="number" min="0" step="any" inputmode="decimal"></label>
+    <label>Nível do líquido (m), se souber<input id="fill" type="number" min="0" step="any" inputmode="decimal" placeholder="lido nas fotos"></label>
   </div>
-  <label class="check"><input id="always" type="checkbox"> <span>Let me mark the tank's rim, fill line, sediment line and base myself on every photo</span></label>
+  <label class="check"><input id="always" type="checkbox"> <span>Quero marcar eu mesmo a borda, a linha de nível, a linha de sedimento e a base em todas as fotos</span></label>
 </div>
 
-<div class="go"><button id="go" class="primary" type="button">Analyse</button><span id="status" role="status"></span></div>
-<footer>Version __VERSION__. The photos stay on this computer.</footer>
+<div class="go"><button id="go" class="primary" type="button">Analisar</button><span id="status" role="status"></span></div>
+<footer>Versão __VERSION__. As fotos ficam neste computador.</footer>
 </main>
 <script>
 const files = [];
@@ -343,9 +346,9 @@ function render() {
   files.forEach((f, n) => {
     const li = document.createElement('li');
     const img = document.createElement('img'); img.src = URL.createObjectURL(f); img.alt = '';
-    const name = document.createElement('span'); name.textContent = 'Photo ' + (n + 1) + ': ' + f.name;
+    const name = document.createElement('span'); name.textContent = 'Foto ' + (n + 1) + ': ' + f.name;
     const del = document.createElement('button'); del.type = 'button'; del.textContent = '\\u00d7';
-    del.setAttribute('aria-label', 'Remove ' + f.name);
+    del.setAttribute('aria-label', 'Remover ' + f.name);
     del.addEventListener('click', () => { files.splice(n, 1); render(); });
     li.append(img, name, del); list.appendChild(li);
   });
@@ -373,9 +376,9 @@ function fail(text) { status.className = 'warn'; status.textContent = text; go.d
 
 go.addEventListener('click', async () => {
   const d = parseFloat(fields.diameter.value), h = parseFloat(fields.height.value);
-  if (!files.length) return fail('Add at least one photo.');
-  if (!(d > 0) || !(h > 0)) return fail('Type the tank diameter and the shell height in metres.');
-  go.disabled = true; status.className = ''; status.textContent = 'Reading the photos. This takes a few seconds...';
+  if (!files.length) return fail('Adicione pelo menos uma foto.');
+  if (!(d > 0) || !(h > 0)) return fail('Digite o diâmetro do tanque e a altura do costado em metros.');
+  go.disabled = true; status.className = ''; status.textContent = 'Lendo as fotos. Isso leva alguns segundos...';
   try {
     try { localStorage.setItem('tank-diameter', d); localStorage.setItem('tank-height', h); } catch (e) {}
     const photos = [];
@@ -384,14 +387,14 @@ go.addEventListener('click', async () => {
       body: JSON.stringify({diameter: d, height: h, fill_height: fields.fill.value, mark_always: document.getElementById('always').checked, photos})});
     if (!res.ok) return fail(await res.text());
     location.href = (await res.json()).next;
-  } catch (err) { fail('Something went wrong: ' + err.message); }
+  } catch (err) { fail('Algo deu errado: ' + err.message); }
 });
 </script></body></html>
 """
 
-_RESULT = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+_RESULT = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Result - Tank sediment analyzer</title>
+<title>Resultado - Analisador de sedimento de tanques</title>
 <style>""" + _STYLE + """
 html,body{height:100%}
 body{display:flex;flex-direction:column}
@@ -401,19 +404,19 @@ header .where{color:var(--muted);font-size:13px;overflow-wrap:anywhere;flex:1 1 
 iframe{flex:1;width:100%;border:0;min-height:480px}
 </style></head><body>
 <header>
-  <strong>Sediment __SEDIMENT__% &middot; Liquid __LIQUID__% &middot; Tank filled to __FILL__%</strong>
-  <a class="primary" href="/" style="text-decoration:none">New analysis</a>
-  <a class="plain" href="/files/report.html" target="_blank" rel="noopener">Open the report in its own tab</a>
-  <a class="plain" href="/files/tank_model.obj" download>Download the 3D model</a>
-  <button class="plain" id="folder" type="button">Show the files</button>
-  <span class="where">Saved in __FOLDER__</span>
+  <strong>Sedimento __SEDIMENT__% &middot; Líquido __LIQUID__% &middot; Tanque cheio até __FILL__%</strong>
+  <a class="primary" href="/" style="text-decoration:none">Nova análise</a>
+  <a class="plain" href="/files/__REPORT__" target="_blank" rel="noopener">Abrir o relatório em outra aba</a>
+  <a class="plain" href="/files/__MODEL__" download>Baixar o modelo 3D</a>
+  <button class="plain" id="folder" type="button">Mostrar os arquivos</button>
+  <span class="where">Salvo em __FOLDER__</span>
 </header>
-<iframe src="/files/report.html" title="Tank sediment report"></iframe>
+<iframe src="/files/__REPORT__" title="Relatório de sedimento do tanque"></iframe>
 <script>
 document.getElementById('folder').addEventListener('click', async () => {
   const res = await fetch('/api/open-folder', {method: 'POST'});
   const ok = res.ok && (await res.json()).ok;
-  if (!ok) alert('Open this folder yourself:\\n' + document.querySelector('.where').textContent.replace('Saved in ', ''));
+  if (!ok) alert('Abra esta pasta manualmente:\\n' + document.querySelector('.where').textContent.replace('Salvo em ', ''));
 });
 </script></body></html>
 """

@@ -84,7 +84,7 @@ def marking_data(photos, reasons: dict[int, list[str]]) -> dict:
         items.append(
             {
                 "index": i,
-                "label": f"Photo {i + 1}",
+                "label": f"Foto {i + 1}",
                 "name": photo.path.name,
                 "why": why,
                 "image": "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode(),
@@ -107,19 +107,19 @@ def parse_marks(body, valid: set[int]) -> dict[int, dict]:
         i = int(item["index"])
         cols, rows = int(item["cols"]), int(item["rows"])
         if not (1 <= cols <= 12 and 1 <= rows <= 12):
-            raise ValueError("the number of pictures must be between 1 and 12 each way")
+            raise ValueError("o número de imagens precisa ficar entre 1 e 12 em cada direção")
         palette = str(item.get("palette", "auto"))
         if palette not in PALETTE_CHOICES:
-            raise ValueError(f"unknown palette {palette}")
+            raise ValueError(f"paleta desconhecida: {palette}")
         lines = {}
         for name in _LINES:
             pts = [(float(x), float(y)) for x, y in item["lines"].get(name, [])]
             if len(pts) > 60 or not all(np.isfinite(v) for pt in pts for v in pt):
-                raise ValueError("too many points, or a point that is not a number")
+                raise ValueError("pontos demais, ou um ponto que não é número")
             lines[name] = sorted(pts)
         out[i] = {"grid": (cols, rows), "palette": palette, **lines}
     if set(out) != valid:
-        raise ValueError("the answers do not match the photos")
+        raise ValueError("as respostas não correspondem às fotos")
     return out
 
 
@@ -157,9 +157,9 @@ def apply_marks(options, marks: dict):
     return options
 
 
-_PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+_PAGE = r"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mark the tank</title>
+<title>Marque o tanque</title>
 <style>
 :root{--ink:#1c2329;--muted:#5b6770;--line:#dde2e6;--bg:#f5f6f7;--top:#1e9e3c;--fill:#0e9fb0;--sediment:#e02020;--base:#1f7fd6}
 *{box-sizing:border-box}
@@ -192,19 +192,19 @@ h1{font-size:23px;margin:0 0 6px}h2{font-size:18px;margin:0 0 4px}h3{font-size:1
 #done:disabled{background:#8a97a1;cursor:default}
 #status{color:var(--muted)}#status.warn{color:#a23b00}
 </style></head><body><main>
-<h1>Help the app read this tank</h1>
-<p class="lead">The app could not read every photo on its own. Answer two questions for each photo below, then press the button at the bottom.</p>
+<h1>Ajude o app a ler este tanque</h1>
+<p class="lead">O app não conseguiu ler todas as fotos sozinho. Responda duas perguntas para cada foto abaixo e depois clique no botão lá embaixo.</p>
 <div id="photos"></div>
 </main>
-<div class="bar"><div><button id="done" type="button">Use these marks</button><span id="status" role="status"></span></div></div>
+<div class="bar"><div><button id="done" type="button">Usar estas marcações</button><span id="status" role="status"></span></div></div>
 <script>
 const DATA = __DATA__;
 const NS = 'http://www.w3.org/2000/svg';
 const LINES = [
-  ['top', 'Rim', 'var(--top)', 'Click along the top edge of the tank wall: left, middle and right.'],
-  ['fill', 'Fill line', 'var(--fill)', 'Only if the tank is not full: click on the liquid surface at the left end of the wall and at the right end. Leave it empty for a full tank.'],
-  ['sediment', 'Sediment line', 'var(--sediment)', 'Click on the sediment line at the left end of the wall and at the right end. Add points where it bends.'],
-  ['base', 'Base', 'var(--base)', 'Click along the foot of the tank wall: left, middle and right.'],
+  ['top', 'Borda', 'var(--top)', 'Clique ao longo da borda de cima da parede do tanque: esquerda, meio e direita.'],
+  ['fill', 'Linha de nível', 'var(--fill)', 'Só se o tanque não estiver cheio: clique na superfície do líquido na ponta esquerda da parede e na ponta direita. Deixe vazio para um tanque cheio.'],
+  ['sediment', 'Linha de sedimento', 'var(--sediment)', 'Clique na linha de sedimento na ponta esquerda da parede e na ponta direita. Acrescente pontos onde ela faz curva.'],
+  ['base', 'Base', 'var(--base)', 'Clique ao longo do pé da parede do tanque: esquerda, meio e direita.'],
 ];
 const el = (name, attrs, parent) => { const n = document.createElementNS(NS, name); for (const k in attrs) n.setAttribute(k, attrs[k]); if (parent) parent.appendChild(n); return n; };
 const tag = (name, props, parent) => { const n = Object.assign(document.createElement(name), props || {}); if (parent) parent.appendChild(n); return n; };
@@ -219,7 +219,7 @@ DATA.photos.forEach(p => {
   p.why.forEach(w => tag('p', {className: 'why', textContent: w}, sec));
 
   // ---- question 1: how many pictures
-  tag('h3', {textContent: '1. How many pictures are in this file?'}, sec);
+  tag('h3', {textContent: '1. Quantas imagens há neste arquivo?'}, sec);
   const row = tag('div', {className: 'row'}, sec);
   const num = (text, key) => {
     const lab = tag('label', {textContent: text + ' '}, row);
@@ -232,19 +232,19 @@ DATA.photos.forEach(p => {
       drawGrid(); drawFrame(); drawMarks();
     });
   };
-  num('Side by side', 'cols'); num('Stacked', 'rows');
-  const plab = tag('label', {textContent: 'Palette '}, row);
+  num('Lado a lado', 'cols'); num('Empilhadas', 'rows');
+  const plab = tag('label', {textContent: 'Paleta '}, row);
   const sel = tag('select', {}, plab);
-  DATA.palettes.forEach(name => tag('option', {value: name, textContent: name === 'auto' ? 'let the app decide' : name, selected: name === st.palette}, sel));
+  DATA.palettes.forEach(name => tag('option', {value: name, textContent: name === 'auto' ? 'o app decide' : name, selected: name === st.palette}, sel));
   sel.addEventListener('change', () => { st.palette = sel.value; });
   const whole = tag('div', {className: 'stage'}, sec);
-  const img = tag('img', {src: p.image, alt: p.label + ', the whole file'}, whole);
+  const img = tag('img', {src: p.image, alt: p.label + ', o arquivo inteiro'}, whole);
   const gridSvg = el('svg', {viewBox: `0 0 ${p.width} ${p.height}`, preserveAspectRatio: 'none', 'aria-hidden': 'true'}, whole);
-  tag('p', {className: 'hint', textContent: 'The yellow lines must fall between the pictures. A single photo has 1 and 1.'}, sec);
+  tag('p', {className: 'hint', textContent: 'As linhas amarelas precisam cair entre as imagens. Uma foto sozinha tem 1 e 1.'}, sec);
 
   // ---- question 2: the limits
-  tag('h3', {textContent: '2. Where are the tank’s limits? Mark them on the first picture.'}, sec);
-  const tools = tag('div', {className: 'tools', role: 'group', 'aria-label': 'Line to mark'}, sec);
+  tag('h3', {textContent: '2. Onde ficam os limites do tanque? Marque na primeira imagem.'}, sec);
+  const tools = tag('div', {className: 'tools', role: 'group', 'aria-label': 'Linha a marcar'}, sec);
   const buttons = {};
   LINES.forEach(([key, label, colour]) => {
     const b = tag('button', {type: 'button'}, tools);
@@ -252,15 +252,15 @@ DATA.photos.forEach(p => {
     b.addEventListener('click', () => { st.tool = key; drawMarks(); });
     buttons[key] = b;
   });
-  const undo = tag('button', {type: 'button', className: 'plain', textContent: 'Remove last point'}, tools);
+  const undo = tag('button', {type: 'button', className: 'plain', textContent: 'Remover último ponto'}, tools);
   undo.addEventListener('click', () => { st.lines[st.tool].pop(); drawMarks(); });
-  const clear = tag('button', {type: 'button', className: 'plain', textContent: 'Clear this line'}, tools);
+  const clear = tag('button', {type: 'button', className: 'plain', textContent: 'Apagar esta linha'}, tools);
   clear.addEventListener('click', () => { st.lines[st.tool] = []; drawMarks(); });
   const hint = tag('p', {className: 'hint'}, sec);
   const mark = tag('div', {className: 'stage mark'}, sec);
   const canvas = tag('canvas', {}, mark);
-  const svg = el('svg', {role: 'img', 'aria-label': 'First picture with the marked lines'}, mark);
-  tag('p', {className: 'hint', textContent: 'Drag a point to move it. Double-click a point to remove it. Lines already drawn are the app\u2019s own guess: move them where they are wrong.'}, sec);
+  const svg = el('svg', {role: 'img', 'aria-label': 'Primeira imagem com as linhas marcadas'}, mark);
+  tag('p', {className: 'hint', textContent: 'Arraste um ponto para movê-lo. Clique duas vezes num ponto para removê-lo. As linhas já desenhadas são o palpite do app: mova as que estiverem erradas.'}, sec);
 
   const cell = () => ({w: Math.round(p.width / st.cols), h: Math.round(p.height / st.rows)});
 
@@ -330,20 +330,20 @@ done.addEventListener('click', async () => {
   const bare = DATA.photos.filter((p, n) => states[n].lines.sediment.length < 2).map(p => p.label);
   if (bare.length && !confirmed) {
     confirmed = true; status.className = 'warn';
-    status.textContent = bare.join(', ') + ': no sediment line marked. The app will look for it on its own. Press again to go on.';
+    status.textContent = bare.join(', ') + ': nenhuma linha de sedimento marcada. O app vai procurá-la sozinho. Clique de novo para continuar.';
     return;
   }
-  done.disabled = true; status.className = ''; status.textContent = 'Sending...';
+  done.disabled = true; status.className = ''; status.textContent = 'Enviando...';
   try {
     const res = await fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({photos: states.map(s => ({index: s.index, cols: s.cols, rows: s.rows, palette: s.palette, lines: s.lines}))})});
     if (!res.ok) throw new Error(await res.text());
     const reply = await res.json();
-    if (reply.next) { status.textContent = 'Saved. Reading the photos again...'; location.href = reply.next; return; }
-    status.textContent = 'Saved. The analysis continues in the terminal. You can close this tab.';
+    if (reply.next) { status.textContent = 'Salvo. Lendo as fotos de novo...'; location.href = reply.next; return; }
+    status.textContent = 'Salvo. A análise continua na janela preta. Pode fechar esta aba.';
   } catch (err) {
     done.disabled = false; status.className = 'warn';
-    status.textContent = 'Could not send the marks: ' + err.message;
+    status.textContent = 'Não foi possível enviar as marcações: ' + err.message;
   }
 });
 </script></body></html>

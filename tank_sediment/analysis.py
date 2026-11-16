@@ -23,6 +23,7 @@ from .geometry import (
 from .imageio import Panel, load_panels
 from .model3d import TankModel
 from .palette import GREY_PALETTES, to_thermal
+from .text import fmt
 
 
 @dataclass
@@ -71,12 +72,12 @@ class PhotoResult:
     panels: list[PanelResult] = field(default_factory=list)
     profile: ViewProfile | None = None  # wall measurements, angles relative to the camera
     azimuth_deg: float = 0.0  # where the camera stood around the tank
-    azimuth_source: str = "default"  # command line, matched, placed by user, default
+    azimuth_source: str = "padrão"  # where the camera position came from, in Portuguese for the report
 
     def __post_init__(self) -> None:
         if self.options.azimuth_deg is not None:
             self.azimuth_deg = float(self.options.azimuth_deg)
-            self.azimuth_source = "command line"
+            self.azimuth_source = "linha de comando"
 
     @property
     def ok(self) -> bool:
@@ -169,7 +170,7 @@ def analyse_photo(
             pr.axis = estimate_axis(pr.detection, aspect, ratio)
             pr.profile = view_profile(pr.detection, pr.axis, 0.0, pr.axis.distance_ratio, thermal=thermal)
             if np.isnan(pr.profile.fraction).all():
-                raise DetectionError("The sediment line was found only at the very edge of the tank.")
+                raise DetectionError("A linha de sedimento só foi encontrada na beirada do tanque.")
         except DetectionError as exc:
             pr.detection, pr.profile, pr.error = None, None, str(exc)
         result.panels.append(pr)
@@ -186,28 +187,29 @@ def needs_help(photo: PhotoResult) -> list[str]:
     """Reasons the automatic reading of a photo should not be trusted. Empty = fine."""
     frames = photo.panels
     good = [p for p in frames if p.ok]
-    hand = any(p.ok and any("by hand" in n or "supplied by user" in n for n in p.detection.notes) for p in frames)
+    hand = any(p.ok and p.detection.hand_marked for p in frames)
     if not good:
         errors = sorted({p.error for p in frames if p.error})
-        return ["The app found no sediment line: " + " ".join(errors)]
+        return ["O app não encontrou a linha de sedimento: " + " ".join(errors)]
     if hand:
         return []
     reasons = []
     if len(good) < len(frames) / 2 + 0.01 and len(frames) > 1:
-        reasons.append(f"Only {len(good)} of the {len(frames)} pictures in the file gave a reading.")
+        reasons.append(f"Só {len(good)} das {len(frames)} imagens do arquivo deram leitura.")
     if photo.spread > 0.03:
-        reasons.append(f"The pictures in the file disagree by {100 * photo.spread:.1f} points.")
-    flagged = [p for p in good if any("out of the frame" in n or "agree on the tank base" in n for n in p.detection.notes)]
+        reasons.append(f"As imagens do arquivo discordam em {fmt(100 * photo.spread, 1)} pontos.")
+    flagged = [p for p in good if p.detection.outline_doubt]
     if len(flagged) > len(good) / 2:
-        reasons.append("The app is unsure where the tank's rim or base is.")
-    unsure = [p for p in good if any("may be the fill line" in n for n in p.detection.notes)]
+        reasons.append("O app não tem certeza de onde ficam a borda ou a base do tanque.")
+    unsure = [p for p in good if p.detection.fill_doubt]
     if len(unsure) > len(good) / 2:
-        reasons.append("The wall shows two lines. The app cannot tell if the upper one is the fill line of a tank that is not full.")
+        reasons.append("A parede mostra duas linhas. O app não consegue dizer se a de cima é a linha de nível "
+                       "de um tanque que não está cheio.")
     elif photo.liquid_level is None and photo.fraction > 0.5:
-        reasons.append(f"The line found sits at {100 * photo.fraction:.0f}% of the shell height. "
-                       "It may be the fill line of a tank that is not full.")
+        reasons.append(f"A linha encontrada fica a {100 * photo.fraction:.0f}% da altura do costado. "
+                       "Ela pode ser a linha de nível de um tanque que não está cheio.")
     if any(p.palette.get("palette") == "luminance-fallback" for p in frames):
-        reasons.append("The colours match no palette the app knows. The file may hold several pictures.")
+        reasons.append("As cores não batem com nenhuma paleta conhecida. O arquivo pode conter várias imagens.")
     return reasons
 
 
@@ -220,7 +222,7 @@ def build_model(
     """Merge every photo into one wall profile and build the tank model."""
     usable = [p for p in photos if p.ok]
     if not usable:
-        raise DetectionError("No photo produced a sediment reading.")
+        raise DetectionError("Nenhuma foto deu leitura de sedimento.")
     merged = merge_views([p.wall_profile for p in usable])
     fraction, measured = complete_profile(merged)
     if fill_height is None:
@@ -230,7 +232,7 @@ def build_model(
     fill = float(np.clip(fill_height, 0.0, height))
     views = [
         {
-            "label": f"Photo {i + 1}",
+            "label": f"Foto {i + 1}",
             "azimuth_deg": p.azimuth_deg,
             "distance_m": None if p.options.distance_m is None else p.options.distance_m + diameter / 2,
         }

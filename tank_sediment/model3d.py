@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .geometry import N_BINS
+from .text import fmt
 
 
 @dataclass
@@ -149,7 +150,7 @@ class TankModel:
         rim_top = n_top - n  # last ring of the bed surface
         rim_floor = n_top + len(floor_v) - n
         sediment = Mesh(
-            "sediment",
+            "sedimento",
             np.vstack([top_v, floor_v]),
             np.vstack([top_f, floor_f[:, ::-1] + n_top, self._strip(n, rim_floor, rim_top)]),
             colour=(0.55, 0.38, 0.20),
@@ -159,7 +160,7 @@ class TankModel:
         # liquid: from the bed up to the liquid surface
         surface_v, surface_f = self._disc(rr, pp, np.full_like(bed, self.fill_height))
         liquid = Mesh(
-            "liquid",
+            "liquido",
             np.vstack([surface_v, self._ring(wall, step)]),
             np.vstack([surface_f, self._strip(n, len(surface_v), len(surface_v) - n)]),
             colour=(0.20, 0.50, 0.85),
@@ -168,7 +169,7 @@ class TankModel:
 
         # shell
         shell = Mesh(
-            "shell",
+            "costado",
             np.vstack([self._ring(0.0, step), self._ring(self.height, step)]),
             self._strip(n, 0, n),
             colour=(0.75, 0.78, 0.80),
@@ -212,14 +213,14 @@ class TankModel:
                 intensity=sediment.intensity,
                 colorscale=[[0, "#4a2f14"], [0.5, "#8a5a2b"], [1, "#d9a441"]],
                 cmin=0, cmax=max(float(sediment.intensity.max()), 1e-6),
-                colorbar=dict(title="Sediment<br>height (m)", len=0.55, x=1.0),
-                name="Sediment", showlegend=True, flatshading=False,
+                colorbar=dict(title="Altura do<br>sedimento (m)", len=0.55, x=1.0),
+                name="Sedimento", showlegend=True, flatshading=False,
                 lighting=dict(ambient=0.6, diffuse=0.7, specular=0.05, roughness=0.9,
                               vertexnormalsepsilon=0, facenormalsepsilon=0),
-                hovertemplate="sediment height %{z:.2f} m<extra></extra>",
+                hovertemplate="altura do sedimento %{z:.2f} m<extra></extra>",
             )
         )
-        for mesh, label in ((liquid, "Liquid"), (shell, "Tank shell")):
+        for mesh, label in ((liquid, "Líquido"), (shell, "Costado do tanque")):
             fig.add_trace(
                 go.Mesh3d(
                     x=mesh.vertices[:, 0], y=mesh.vertices[:, 1], z=mesh.vertices[:, 2],
@@ -250,8 +251,8 @@ class TankModel:
         seen = self.measured[np.arange(N_BINS + 1) % N_BINS]
         rr = self.radius * 1.004
         for mask, colour, dash, label in (
-            (seen, "#e4002b", "solid", "Sediment line (measured)"),
-            (~seen, "#e4002b", "dot", "Sediment line (assumed)"),
+            (seen, "#e4002b", "solid", "Linha de sedimento (medida)"),
+            (~seen, "#e4002b", "dot", "Linha de sedimento (estimada)"),
         ):
             if not mask.any():
                 continue
@@ -272,7 +273,7 @@ class TankModel:
             fig.add_trace(
                 go.Scatter3d(x=[cam[0], aim[0]], y=[cam[1], aim[1]], z=[cam[2], aim[2]], mode="lines+markers+text",
                              line=dict(color="#222", width=3), marker=dict(size=[6, 0], color="#222"),
-                             text=[view.get("label", f"Photo {n}"), ""], textposition="top center",
+                             text=[view.get("label", f"Foto {n}"), ""], textposition="top center",
                              showlegend=False, hoverinfo="skip")
             )
 
@@ -280,9 +281,9 @@ class TankModel:
         look = np.radians((self.views[0].get("azimuth_deg", 0.0) if self.views else 0.0) - 35.0)
         s = self.summary()
         headline = (
-            f"Sediment {s['sediment_pct_of_contents']:.1f}% of contents "
-            f"({s['sediment_volume_m3']:.1f} m³) · Liquid {s['liquid_pct_of_contents']:.1f}% "
-            f"({s['liquid_volume_m3']:.1f} m³)"
+            f"Sedimento {fmt(s['sediment_pct_of_contents'], 1)}% do conteúdo "
+            f"({fmt(s['sediment_volume_m3'], 1)} m³) · Líquido {fmt(s['liquid_pct_of_contents'], 1)}% "
+            f"({fmt(s['liquid_volume_m3'], 1)} m³)"
         )
         fig.update_layout(
             title=dict(text=(title + "<br>" if title else "") + f"<sup>{headline}</sup>", x=0.02),
@@ -290,11 +291,12 @@ class TankModel:
                 aspectmode="data",
                 xaxis=dict(title="m", backgroundcolor="rgba(0,0,0,0)"),
                 yaxis=dict(title="m", backgroundcolor="rgba(0,0,0,0)"),
-                zaxis=dict(title="height (m)", backgroundcolor="rgba(0,0,0,0)"),
+                zaxis=dict(title="altura (m)", backgroundcolor="rgba(0,0,0,0)"),
                 camera=dict(eye=dict(x=2.05 * np.cos(look), y=2.05 * np.sin(look), z=0.9)),
             ),
             legend=dict(orientation="h", yanchor="bottom", y=0.0, x=0.02),
             margin=dict(l=0, r=0, t=70, b=0),
             height=640,
+            separators=",.",
         )
         return fig

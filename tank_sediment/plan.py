@@ -41,7 +41,7 @@ def plan_data(photos, start=None, placed=None, notes=None, thumbnails: bool = Tr
         rel = [None if np.isnan(frac[d % 360]) else round(float(frac[d % 360]), 4) for d in range(-90, 91)]
         entry = {
             "index": i,
-            "label": f"Photo {i + 1}",
+            "label": f"Foto {i + 1}",
             "name": photo.path.name,
             "colour": COLOURS[len(entries) % len(COLOURS)],
             "azimuth": float(photo.azimuth_deg if start is None else start[i]),
@@ -113,11 +113,11 @@ function tankPlan(root, data, interactive) {
   const left = document.createElement('div');
   wrap.appendChild(left);
   const svg = el('svg', {viewBox: '0 0 600 600', class: 'plan-svg', role: 'img',
-    'aria-label': 'Top-down plan of the tank with camera positions'}, null);
+    'aria-label': 'Planta do tanque vista de cima, com as posições da câmera'}, null);
   left.appendChild(svg);
   el('circle', {cx: C, cy: C, r: RT, fill: '#eef1f3', stroke: '#5b6770', 'stroke-width': 3}, svg);
   const tag = el('text', {x: C, y: C + 5, 'text-anchor': 'middle', 'font-size': 15, fill: '#5b6770'}, svg);
-  tag.textContent = 'tank, seen from above';
+  tag.textContent = 'tanque, visto de cima';
   const bands = el('g', {}, svg), sights = el('g', {}, svg), cams = el('g', {}, svg);
   const check = document.createElement('ul');
   check.className = 'plan-check';
@@ -145,7 +145,7 @@ function tankPlan(root, data, interactive) {
         }
         const path = 'M' + outer.concat(inner.reverse()).map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join('L') + 'Z';
         const band = el('path', {d: path, fill: p.colour, 'fill-opacity': 0.5, stroke: p.colour, 'stroke-width': 1.5}, bands);
-        el('title', {}, band).textContent = p.label + ': sediment along the wall it shows (thicker = higher)';
+        el('title', {}, band).textContent = p.label + ': sedimento ao longo da parede que ela mostra (mais grosso = mais alto)';
         const cam = pt(RC, p.azimuth);
         [lo, hi].forEach(d => {
           const w = pt(RT, p.azimuth + d);
@@ -158,7 +158,7 @@ function tankPlan(root, data, interactive) {
       if (interactive) {
         g.setAttribute('tabindex', '0');
         g.setAttribute('role', 'slider');
-        g.setAttribute('aria-label', p.label + ' camera position in degrees');
+        g.setAttribute('aria-label', p.label + ': posição da câmera em graus');
         g.setAttribute('aria-valuenow', norm(p.azimuth));
         g.addEventListener('pointerdown', ev => startDrag(ev, n, g));
         g.addEventListener('keydown', ev => {
@@ -192,12 +192,12 @@ function tankPlan(root, data, interactive) {
       let n = 0, sq = 0;
       for (let k = 0; k < 360; k++) if (wall[a][k] !== null && wall[b][k] !== null) { n++; sq += (wall[a][k] - wall[b][k]) ** 2; }
       const li = document.createElement('li');
-      const pair = photos[a].label + ' and ' + photos[b].label;
-      if (n < 5) li.textContent = pair + ' show different parts of the wall.';
+      const pair = photos[a].label + ' e ' + photos[b].label;
+      if (n < 5) li.textContent = pair + ' mostram partes diferentes da parede.';
       else {
         const gap = 100 * Math.sqrt(sq / n);
-        li.textContent = pair + ' share ' + n + '° of wall. Their sediment lines differ by ' + gap.toFixed(1) + ' points there.';
-        if (gap > 5) { li.className = 'bad'; li.textContent += ' That is a poor fit for one tank.'; }
+        li.textContent = pair + ' têm ' + n + '° de parede em comum. As linhas de sedimento diferem ' + gap.toFixed(1).replace('.', ',') + ' pontos ali.';
+        if (gap > 5) { li.className = 'bad'; li.textContent += ' Isso não combina bem com um único tanque.'; }
       }
       check.appendChild(li);
     }
@@ -236,12 +236,12 @@ function tankPlan(root, data, interactive) {
       const name = document.createElement('small'); name.textContent = p.name;
       h.append(dot, document.createTextNode(p.label), name);
       card.appendChild(h);
-      if (p.thumb) { const img = document.createElement('img'); img.src = p.thumb; img.alt = p.label + ' with detected lines'; card.appendChild(img); }
+      if (p.thumb) { const img = document.createElement('img'); img.src = p.thumb; img.alt = p.label + ' com as linhas encontradas'; card.appendChild(img); }
       const row = document.createElement('div'); row.className = 'plan-row';
-      const lab = document.createElement('label'); lab.textContent = 'Camera at ';
+      const lab = document.createElement('label'); lab.textContent = 'Câmera em ';
       const inp = document.createElement('input');
       inp.type = 'number'; inp.min = -180; inp.max = 180; inp.step = 1; inp.value = norm(p.azimuth);
-      inp.setAttribute('aria-label', p.label + ' camera position in degrees');
+      inp.setAttribute('aria-label', p.label + ': posição da câmera em graus');
       inp.addEventListener('input', () => { if (inp.value !== '' && !isNaN(+inp.value)) move(n, +inp.value, true); });
       lab.appendChild(inp); lab.appendChild(document.createTextNode(' °'));
       row.appendChild(lab);
@@ -250,7 +250,7 @@ function tankPlan(root, data, interactive) {
         b.addEventListener('click', () => move(n, photos[n].azimuth + step, true));
         row.appendChild(b);
       });
-      const pct = document.createElement('span'); pct.textContent = 'sediment ' + p.percent + '%';
+      const pct = document.createElement('span'); pct.textContent = 'sedimento ' + String(p.percent).replace('.', ',') + '%';
       row.appendChild(pct);
       card.appendChild(row);
       if (p.note) { const note = document.createElement('div'); note.className = 'plan-note'; note.textContent = p.note; card.appendChild(note); }

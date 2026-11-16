@@ -75,7 +75,7 @@ def _sky_is_bright(gray: np.ndarray) -> bool:
 def to_thermal(bgr: np.ndarray, palette: str = "auto") -> tuple[np.ndarray, dict]:
     """Return (heat map as float32 in [0, 1], info about the palette used)."""
     if palette not in PALETTE_CHOICES:
-        raise ValueError(f"Unknown palette '{palette}'. Choose from {PALETTE_CHOICES}")
+        raise ValueError(f"Paleta desconhecida '{palette}'. Escolha entre {PALETTE_CHOICES}")
 
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
     info: dict = {"requested": palette}
@@ -109,8 +109,8 @@ def to_thermal(bgr: np.ndarray, palette: str = "auto") -> tuple[np.ndarray, dict
         # No known palette explains the colours. Brightness is the best guess left.
         info["palette"] = "luminance-fallback"
         info["warning"] = (
-            "Colours match no known palette. Used brightness instead. "
-            "Export the photo as white-hot greyscale for a reliable reading."
+            "As cores não batem com nenhuma paleta conhecida. O app usou o brilho no lugar. "
+            "Exporte a foto em tons de cinza (white-hot) para uma leitura confiável."
         )
         return gray, info
 

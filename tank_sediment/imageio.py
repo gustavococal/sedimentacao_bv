@@ -25,7 +25,7 @@ def load_image(path: str | Path) -> np.ndarray:
     data = np.fromfile(str(path), dtype=np.uint8)
     img = cv2.imdecode(data, cv2.IMREAD_COLOR)
     if img is None:
-        raise ValueError(f"Could not read image: {path}")
+        raise ValueError(f"Não foi possível abrir a imagem: {path}")
     return img
 
 

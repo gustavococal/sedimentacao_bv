@@ -26,6 +26,7 @@ from tank_sediment.marking import apply_marks, mark_in_browser, marking_page, pa
 from tank_sediment.update import pull_updates
 from tank_sediment.placement import _parse_angle, place_in_browser, place_in_terminal, placement_page
 from tank_sediment.registration import match_views, register_views
+from tank_sediment.report import MODEL_FILE, MODEL_PAGE, REPORT_FILE, RESULTS_FILE
 from tank_sediment.model3d import TankModel
 from tank_sediment.palette import to_thermal
 from tank_sediment.synthetic import colourise, render_tank
@@ -95,7 +96,7 @@ def test_hand_drawn_lines_override_detection(tmp_path):
     _, top_trim, _, _ = split_panels(cv2.imread(str(path)))[0]
     low = [(float(x), float(np.interp(x, det.x, det.bottom)) + 0.1 * wall - top_trim) for x in cols]
     photo = analyse_photo(path, PhotoOptions(palette="white-hot", bottom_line=low))
-    assert "bottom line supplied by user" in photo.panels[0].detection.notes
+    assert "linha da base marcada pelo usuário" in photo.panels[0].detection.notes
     assert photo.fraction == pytest.approx((0.25 + 0.1) / 1.1, abs=0.02)
 
 
@@ -109,7 +110,7 @@ def test_rough_sediment_line_snaps_to_the_step(tmp_path):
     xs = det.x[[0, -1]]
     rough = [(float(x), float(np.interp(x, det.x, det.interface)) + 5 - top_trim) for x in xs]  # 5 px off
     photo = analyse_photo(path, PhotoOptions(palette="white-hot", sediment_line=rough))
-    assert "sediment line placed by hand" in " ".join(photo.panels[0].detection.notes)
+    assert "linha de sedimento marcada à mão" in " ".join(photo.panels[0].detection.notes)
     assert photo.fraction == pytest.approx(0.25, abs=0.02)
 
 
@@ -125,7 +126,7 @@ def test_sediment_line_with_no_step_nearby_is_used_as_drawn(tmp_path):
     foot = [(float(x), float(np.interp(x, det.x, det.bottom)) - top_trim) for x in ends]
     drawn = [(x, fy - 0.60 * (fy - ry)) for (x, ry), (_, fy) in zip(rim, foot)]  # 60% up the wall, no step there
     photo = analyse_photo(path, PhotoOptions(palette="white-hot", top_line=rim, bottom_line=foot, sediment_line=drawn))
-    assert photo.ok and "used exactly as drawn" in " ".join(photo.panels[0].detection.notes)
+    assert photo.ok and "usada exatamente como desenhada" in " ".join(photo.panels[0].detection.notes)
     assert photo.fraction == pytest.approx(0.60, abs=0.03)
 
 
@@ -246,14 +247,15 @@ def test_example_photos_need_a_person():
     assert reg.matches[1] is not None and not reg.matches[1].confident
 
 
-@pytest.mark.parametrize("text, angle", [("90", 90), ("-45", -45), ("45 left", -45), ("30r", 30),
-                                          ("120 right", 120), ("opposite", 180), ("12.5°", 12.5)])
+@pytest.mark.parametrize("text, angle", [("90", 90), ("-45", -45), ("45 esquerda", -45), ("30d", 30),
+                                          ("120 direita", 120), ("oposto", 180), ("12,5°", 12.5), ("60 graus", 60),
+                                          ("45 left", -45), ("120 right", 120), ("opposite", 180)])
 def test_typed_angles(text, angle):
     assert _parse_angle(text) == pytest.approx(angle)
 
 
 def test_unreadable_angle():
-    assert _parse_angle("round the back") is None
+    assert _parse_angle("lá atrás do galpão") is None
     assert _parse_angle("900") is None
 
 
@@ -264,11 +266,11 @@ def three_photos(tmp_path):
 
 def test_terminal_placement(tmp_path):
     photos = three_photos(tmp_path)
-    answers = iter(["45 left", "somewhere", "180"])
+    answers = iter(["45 esquerda", "em algum lugar", "180"])
     said = []
     positions = place_in_terminal(photos, None, ask=lambda prompt: next(answers), say=said.append)
     assert positions == {0: 0.0, 1: -45.0, 2: 180.0}
-    assert any("Type a number" in line for line in said)  # the unreadable answer was asked again
+    assert any("Digite um número" in line for line in said)  # the unreadable answer was asked again
 
 
 def test_browser_placement_round_trip(tmp_path):
@@ -290,7 +292,7 @@ def test_browser_placement_round_trip(tmp_path):
     assert ready.wait(10)
 
     page = urllib.request.urlopen(box["url"]).read().decode()
-    assert "Where was each photo taken?" in page and "p90.png" in page
+    assert "De onde foi tirada cada foto?" in page and "p90.png" in page
 
     def post(payload):
         req = urllib.request.Request(box["url"] + "submit", data=json.dumps(payload).encode(),
@@ -310,7 +312,7 @@ def test_placement_page_flags_unmatched_photos(tmp_path):
     photos = three_photos(tmp_path)
     reg = register_views([p.profile for p in photos])
     page = placement_page(photos, reg)
-    assert '"placed": false' in page and "Reference photo" in page
+    assert '"placed": false' in page and "Foto de refer" in page
 
 
 def test_cli_stops_when_positions_are_unknown(tmp_path, capsys):
@@ -320,7 +322,7 @@ def test_cli_stops_when_positions_are_unknown(tmp_path, capsys):
     code = main([str(a), str(b), "--diameter", "20", "--height", "10", "--out", str(tmp_path / "out")])
     assert code == 3
     assert "--place browser" in capsys.readouterr().err
-    assert not (tmp_path / "out" / "report.html").exists()
+    assert not (tmp_path / "out" / REPORT_FILE).exists()
 
 
 def test_cli_uses_matched_positions(tmp_path):
@@ -330,10 +332,10 @@ def test_cli_uses_matched_positions(tmp_path):
     b = save_photo(tmp_path / "b.png", 60, **PATTERNED)
     out = tmp_path / "out"
     assert main([str(a), str(b), "--diameter", "20", "--height", "10", "--out", str(out)]) == 0
-    photos = json.loads((out / "results.json").read_text())["photos"]
+    photos = json.loads((out / RESULTS_FILE).read_text())["photos"]
     assert photos[1]["camera_azimuth_deg"] == pytest.approx(60, abs=4)
-    assert photos[1]["camera_azimuth_source"] == "matched from the wall pattern"
-    assert "Camera positions" in (out / "report.html").read_text(encoding="utf-8")
+    assert photos[1]["camera_azimuth_source"] == "encaixada pelo padrão da parede"
+    assert "Posições da câmera" in (out / REPORT_FILE).read_text(encoding="utf-8")
 
 
 def test_cli_asks_in_the_terminal(tmp_path, monkeypatch):
@@ -345,10 +347,10 @@ def test_cli_asks_in_the_terminal(tmp_path, monkeypatch):
     out = tmp_path / "out"
     code = main([str(a), str(b), "--diameter", "20", "--height", "10", "--place", "terminal", "--out", str(out)])
     assert code == 0
-    photos = json.loads((out / "results.json").read_text())["photos"]
+    photos = json.loads((out / RESULTS_FILE).read_text())["photos"]
     assert photos[1]["camera_azimuth_deg"] == 90
-    assert photos[1]["camera_azimuth_source"] == "placed by hand"
-    assert json.loads((out / "results.json").read_text())["tank"]["wall_measured_deg"] > 150
+    assert photos[1]["camera_azimuth_source"] == "posicionada à mão"
+    assert json.loads((out / RESULTS_FILE).read_text())["tank"]["wall_measured_deg"] > 150
 
 
 # ---- palettes and montages -------------------------------------------------
@@ -430,7 +432,7 @@ def test_meshes_are_well_formed(tmp_path):
         assert np.isfinite(mesh.vertices).all()
     model.write_obj(tmp_path / "tank.obj")
     text = (tmp_path / "tank.obj").read_text()
-    assert "o sediment" in text and "o liquid" in text and "o shell" in text
+    assert "o sedimento" in text and "o liquido" in text and "o costado" in text
 
 
 # ---- end to end ------------------------------------------------------------
@@ -441,11 +443,11 @@ def test_cli_writes_report(tmp_path):
     out = tmp_path / "out"
     code = main([str(photo), "--diameter", "20", "--height", "10", "--distance", "22", "--out", str(out)])
     assert code == 0
-    for name in ("report.html", "results.json", "tank_model.obj", "tank_model.html", "overlay_1_tank.png"):
+    for name in (REPORT_FILE, RESULTS_FILE, MODEL_FILE, MODEL_PAGE, "linhas_1_tank.png"):
         assert (out / name).stat().st_size > 0
     import json
 
-    tank = json.loads((out / "results.json").read_text())["tank"]
+    tank = json.loads((out / RESULTS_FILE).read_text())["tank"]
     assert tank["sediment_pct_of_contents"] == pytest.approx(25.0, abs=1.5)
 
 
@@ -564,7 +566,7 @@ def test_marking_page_round_trip(tmp_path, monkeypatch):
     post_when_open(monkeypatch, payload)
     marks = mark_in_browser([photo], {0: ["test"]})
     assert marks[0]["grid"] == (3, 1)
-    assert "How many pictures are in this file?" in seen["page"] and "montage.png" in seen["page"]
+    assert "Quantas imagens há neste arquivo?" in seen["page"] and "montage.png" in seen["page"]
 
 
 def test_cli_asks_for_marks_and_then_reads_the_file(tmp_path, monkeypatch):
@@ -580,7 +582,7 @@ def test_cli_asks_for_marks_and_then_reads_the_file(tmp_path, monkeypatch):
     out = tmp_path / "out"
     code = main([str(path), "--diameter", "20", "--height", "10", "--out", str(out)], interactive=True)
     assert code == 0
-    result = json.loads((out / "results.json").read_text())
+    result = json.loads((out / RESULTS_FILE).read_text())
     assert len(result["photos"][0]["frames"]) == 3
     assert result["tank"]["sediment_pct_of_contents"] == pytest.approx(25.0, abs=2.0)
 
@@ -590,18 +592,18 @@ def test_cli_asks_for_missing_tank_size(tmp_path, monkeypatch):
 
     photo = tmp_path / "tank.png"
     cv2.imwrite(str(photo), colourise(render_tank(sediment=0.25)))
-    answers = iter(["twenty", "20", "10"])
+    answers = iter(["vinte", "20", "10"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     out = tmp_path / "out"
     assert main([str(photo), "--out", str(out), "--mark", "never"], interactive=True) == 0
-    tank = json.loads((out / "results.json").read_text())["tank"]
+    tank = json.loads((out / RESULTS_FILE).read_text())["tank"]
     assert (tank["diameter_m"], tank["shell_height_m"]) == (20, 10)
 
 
 def test_cli_without_arguments_and_no_one_to_ask(capsys):
     with pytest.raises(SystemExit):
         main([], interactive=False)
-    assert "missing photos" in capsys.readouterr().err
+    assert "faltam: fotos" in capsys.readouterr().err
 
 
 def test_no_photos_named_opens_the_browser_app(monkeypatch):
@@ -669,12 +671,12 @@ def test_app_reads_a_clear_photo_straight_through(browser, tmp_path):
     import json
 
     photo = save_photo(tmp_path / "tank.png", 0, sediment=0.25)
-    assert b"Drop the photos here" in browser.get("/")[2]
+    assert "Solte as fotos aqui".encode() in browser.get("/")[2]
     code, reply = browser.post("/api/start", {"diameter": 20, "height": 10, "fill_height": "", "photos": [browser.upload(photo)]})
     assert (code, reply["next"]) == (200, "/result")
-    assert b"Sediment 2" in browser.get("/result")[2]
-    assert browser.get("/files/report.html")[0] == 200
-    tank = json.loads(browser.get("/files/results.json")[2])["tank"]
+    assert "Sedimento 2".encode() in browser.get("/result")[2]
+    assert browser.get("/files/" + REPORT_FILE)[0] == 200
+    tank = json.loads(browser.get("/files/" + RESULTS_FILE)[2])["tank"]
     assert tank["sediment_pct_of_contents"] == pytest.approx(25.0, abs=1.5)
     assert browser.get("/mark")[1] == "/result"  # a stale page leads back to where the person is
 
@@ -683,7 +685,7 @@ def test_app_asks_for_marks_then_shows_the_result(browser, tmp_path):
     path, thermal = busy_montage(tmp_path)
     code, reply = browser.post("/api/start", {"diameter": 20, "height": 10, "photos": [browser.upload(path)]})
     assert reply["next"] == "/mark"
-    assert b"How many pictures are in this file?" in browser.get("/mark")[2]
+    assert "Quantas imagens há neste arquivo?".encode() in browser.get("/mark")[2]
     det = detect_wall(thermal)
     cols = det.x[[0, len(det.x) // 2, -1]]
     pts = lambda ys: [[float(x), float(np.interp(x, det.x, ys))] for x in cols]
@@ -701,24 +703,24 @@ def test_app_asks_where_the_photos_were_taken(browser, tmp_path):
     b = save_photo(tmp_path / "b.png", 90, sediment=0.25)
     code, reply = browser.post("/api/start", {"diameter": 20, "height": 10, "photos": [browser.upload(a), browser.upload(b)]})
     assert reply["next"] == "/place"
-    assert b"Where was each photo taken?" in browser.get("/place")[2]
+    assert "De onde foi tirada cada foto?".encode() in browser.get("/place")[2]
     assert browser.post("/submit", {"positions": [{"index": 0, "azimuth": 0}]})[0] == 400  # one camera missing
     code, reply = browser.post("/submit", {"positions": [{"index": 0, "azimuth": 0}, {"index": 1, "azimuth": 90}]})
     assert reply["next"] == "/result"
-    photos = json.loads(browser.get("/files/results.json")[2])["photos"]
-    assert (photos[1]["camera_azimuth_deg"], photos[1]["camera_azimuth_source"]) == (90, "placed by hand")
+    photos = json.loads(browser.get("/files/" + RESULTS_FILE)[2])["photos"]
+    assert (photos[1]["camera_azimuth_deg"], photos[1]["camera_azimuth_source"]) == (90, "posicionada à mão")
 
 
 def test_app_refuses_bad_input_with_a_plain_message(browser, tmp_path):
     import urllib.error
 
     photo = save_photo(tmp_path / "tank.png", 0, sediment=0.25)
-    assert browser.post("/api/start", {"diameter": 20, "height": 10, "photos": []}) == (400, "Add at least one photo.")
+    assert browser.post("/api/start", {"diameter": 20, "height": 10, "photos": []}) == (400, "Adicione pelo menos uma foto.")
     assert browser.post("/api/start", {"diameter": 0, "height": 10, "photos": [browser.upload(photo)]})[0] == 400
     notes = tmp_path / "notes.txt"
     notes.write_text("not a picture")
     code, text = browser.post("/api/start", {"diameter": 20, "height": 10, "photos": [browser.upload(notes)]})
-    assert code == 400 and "notes.txt is not a picture" in text
+    assert code == 400 and "notes.txt não é uma imagem" in text
     with pytest.raises(urllib.error.HTTPError):
         browser.get("/files/..%2Fsecret")
     assert browser.get("/result")[1] == "/"  # nothing analysed yet
@@ -774,7 +776,7 @@ def test_update_leaves_local_edits_alone(repos):
     (user / "app.py").write_text("print('my edit')\n")
     publish(dev, "app.py", "print(2)\n", "new version")
     result = pull_updates(user)
-    assert result["status"] == "skipped" and "edited" in result["reason"]
+    assert result["status"] == "skipped" and result["warn"] and "editados" in result["reason"]
     assert (user / "app.py").read_text() == "print('my edit')\n"
 
 
@@ -792,7 +794,7 @@ def test_fill_line_is_found_on_a_tank_that_is_not_full(fill, sediment):
     det = detect_wall(render_tank(sediment=sediment, fill=fill))
     assert det.liquid_level == pytest.approx(fill, abs=0.02)
     assert np.median(det.fraction[det.valid]) == pytest.approx(sediment, abs=0.02)
-    assert "fill line found above the sediment line" in det.notes
+    assert "linha de nível encontrada acima da linha de sedimento" in det.notes
 
 
 def test_fill_line_with_liquid_colder_than_the_wall_above():
@@ -827,7 +829,7 @@ def test_model_of_a_tank_that_is_not_full(tmp_path):
 def test_a_high_single_line_is_flagged_as_a_possible_fill_line(tmp_path):
     """Liquid to 60% and no sediment: one line on the wall, and it is the fill line."""
     photo = analyse_photo(save_photo(tmp_path / "clean.png", 0, sediment=0.0, fill=0.6))
-    assert any("fill line" in reason for reason in needs_help(photo))
+    assert any("linha de nível" in reason for reason in needs_help(photo))
 
 
 def test_fill_line_marked_by_hand(tmp_path):
@@ -842,7 +844,7 @@ def test_fill_line_marked_by_hand(tmp_path):
     marks = {"grid": (1, 1), "palette": "white-hot", "top": line(det.top), "base": line(det.bottom),
              "sediment": line(det.interface, 4.0), "fill": line(det.upper_lines[-1], -4.0)}
     photo = analyse_photo(path, apply_marks(PhotoOptions(), marks))
-    assert "fill line placed by hand, snapped to the nearest temperature step" in photo.panels[0].detection.notes
+    assert "linha de nível marcada à mão, ajustada ao degrau de temperatura mais próximo" in photo.panels[0].detection.notes
     assert photo.liquid_level == pytest.approx(0.7, abs=0.02)
     assert photo.fraction == pytest.approx(0.25, abs=0.02)
 
@@ -859,7 +861,7 @@ def test_marks_carry_the_fill_line():
     parsed = parse_marks(body, {0})
     assert parsed[0]["fill"] == [(10.0, 41.0), (90.0, 40.0)]
     assert apply_marks(PhotoOptions(), parsed[0]).fill_line == [(10.0, 41.0), (90.0, 40.0)]
-    assert "Fill line" in marking_page([], {})
+    assert "Linha de nível" in marking_page([], {})
 
 
 def test_app_reports_how_full_the_tank_is(browser, tmp_path):
@@ -868,7 +870,7 @@ def test_app_reports_how_full_the_tank_is(browser, tmp_path):
     photo = save_photo(tmp_path / "partial.png", 0, sediment=0.25, fill=0.7)
     code, reply = browser.post("/api/start", {"diameter": 20, "height": 10, "fill_height": "", "photos": [browser.upload(photo)]})
     assert (code, reply["next"]) == (200, "/result")
-    assert b"Tank filled to 70%" in browser.get("/result")[2]
-    tank = json.loads(browser.get("/files/results.json")[2])["tank"]
+    assert "Tanque cheio até 70%".encode() in browser.get("/result")[2]
+    tank = json.loads(browser.get("/files/" + RESULTS_FILE)[2])["tank"]
     assert tank["fill_pct_of_shell_height"] == pytest.approx(70, abs=2)
-    assert b"fill line read from the photos" in browser.get("/files/report.html")[2]
+    assert "linha de nível lida nas fotos".encode() in browser.get("/files/" + REPORT_FILE)[2]
