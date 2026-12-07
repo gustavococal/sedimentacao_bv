@@ -19,4 +19,4 @@ __all__ = [
     "to_thermal",
     "register_views",
 ]
-__version__ = "0.5.0"
+__version__ = "0.6.0"

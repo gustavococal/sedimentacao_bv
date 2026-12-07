@@ -18,15 +18,62 @@ Requer Python 3.10 ou mais novo. As três dependências são NumPy, OpenCV e Plo
 
 Dê dois cliques no atalho "Tank Sediment" ou em `run.bat`. Abre uma janela preta, que fica aberta enquanto o app roda, e o navegador mostra o app:
 
-1. Solte as fotos na página ou clique para escolhê-las. Use um arquivo para cada ponto de onde você fotografou o tanque.
-2. Digite o diâmetro e a altura do costado. A página guarda esses valores para a próxima vez.
-3. Clique em **Analisar**.
+1. Escolha o tanque na lista. Cada tanque aparece com o nome e as medidas, como "Tanque 1, Ø 18 m × 9 m". Se o tanque ainda não estiver na lista, clique em **Adicionar tanque** (veja [A lista de tanques](#a-lista-de-tanques)). Na primeira vez a lista está vazia, e o formulário de novo tanque já vem aberto.
+2. Solte as fotos na página ou clique para escolhê-las. Use um arquivo para cada ponto de onde você fotografou o tanque.
+3. Clique em **Analisar**. O app só analisa depois que você escolhe um tanque.
 
-Se o app não conseguir ler uma foto, a página seguinte pergunta quantas imagens o arquivo tem e onde ficam a borda, a linha de sedimento e a base. Com várias fotos, ela pergunta de onde cada uma foi tirada, a menos que o app consiga encaixá-las sozinho. A última página mostra o relatório, com botões para começar outra análise, baixar o modelo 3D e abrir a pasta com os arquivos. Cada análise fica numa pasta própria dentro de `resultados`.
+A página lembra o último tanque escolhido. Se o app não conseguir ler uma foto, a página seguinte pergunta quantas imagens o arquivo tem e onde ficam a borda, a linha de sedimento e a base. Com várias fotos, ela pergunta de onde cada uma foi tirada, a menos que o app consiga encaixá-las sozinho. A última página mostra o relatório, com botões para começar outra análise, baixar o modelo 3D e abrir a pasta com os arquivos.
 
-Feche a janela preta para parar o app. As fotos ficam no seu computador: a página conversa só com um servidor nesta máquina.
+No alto de cada página ficam os links **Nova análise** e **Análises anteriores**.
+
+Feche a janela preta para parar o app. As fotos ficam no seu computador: a página conversa só com um servidor nesta máquina, que atende só endereços `127.0.0.1` e `localhost` e recusa pedidos vindos de outros sites.
 
 Sem o atalho, `python -m tank_sediment` sem argumentos abre a mesma página, assim como `--gui`. Arrastar fotos para cima de `run.bat` pula a página e roda a análise pela linha de comando com esses arquivos.
+
+## A lista de tanques
+
+Cada tanque da lista guarda um nome, o diâmetro e a altura do costado. Você digita as medidas de um tanque uma vez, e o app usa essas medidas em todas as análises dele.
+
+- **Adicionar.** Clique em **Adicionar tanque** e preencha Nome, Diâmetro (m) e Altura do costado (m). Medidas com vírgula, como 9,5, funcionam. O nome precisa ter pelo menos uma letra ou um número.
+- **Tanque repetido.** Enquanto você digita o nome, e de novo ao salvar, o app confere se o tanque já está na lista. Para comparar nomes, ele ignora maiúsculas, acentos, pontuação, zeros à esquerda e as palavras "tanque", "tq", "tk" e "tank". Assim "Tanque 1", "TQ-01" e "tanque 1" são o mesmo tanque, e "Tanque 1", "Tanque 10" e "Tanque 1A" são três tanques.
+  - **Mesmo nome:** o app recusa o tanque novo e oferece o botão **Usar \<nome\>**, que escolhe o tanque que já está na lista.
+  - **Mesmas medidas com outro nome** (diferença de até 1 cm): o app pergunta se é o mesmo tanque. **Usar \<nome\>** escolhe o tanque da lista. **Adicionar mesmo assim** salva o tanque novo, para dois tanques do mesmo tamanho.
+- **Editar.** **Editar** muda o nome ou as medidas do tanque escolhido, com as mesmas conferências. Medidas que o tanque já tinha não são perguntadas de novo, então dois tanques do mesmo tamanho podem mudar de nome à vontade. Em Análises anteriores, as análises de um tanque renomeado aparecem com o nome novo e a observação "antes chamado" com o nome da época.
+- **Remover.** **Remover** tira o tanque escolhido da lista, depois de pedir confirmação. As análises já feitas com ele continuam em Análises anteriores, com o nome que o tanque tinha.
+
+## Análises anteriores
+
+O link **Análises anteriores** abre uma tabela com todas as análises salvas, da mais nova para a mais antiga: data e hora, tanque, sedimento e líquido em porcentagem do conteúdo, enchimento do tanque, volume de sedimento em m³ e número de fotos. A caixa acima da tabela filtra as análises de um tanque. Análises sem um tanque da lista aparecem como "Sem nome", com as medidas usadas. São as análises feitas antes da lista de tanques e as feitas pela linha de comando com `--diameter` e `--height` digitados, sem `--tank`.
+
+Uma análise só ganha a pasta dela quando termina. Se você sair da página de marcação ou da planta sem concluir, o app descarta as fotos dessa análise e nada fica em `resultados`.
+
+Clique numa análise para abri-la. A página mostra os números principais, o relatório completo e botões para voltar à lista, abrir o relatório em outra aba, baixar o modelo 3D e mostrar os arquivos. Algumas análises antigas perderam o relatório completo quando a pasta foi copiada. Para essas, a página monta um resumo a partir do `resultados.json`, com as fotos e as linhas detectadas.
+
+## Onde ficam os arquivos
+
+O app guarda tudo na pasta dele, a pasta do clone, mesmo quando é aberto a partir de outra pasta:
+
+| Caminho | Conteúdo |
+|---|---|
+| `tanques.json` | A lista de tanques com as medidas |
+| `resultados\<data_hora>\` | Uma análise, por exemplo `resultados\2026-12-07_101500`. Duas análises no mesmo segundo recebem `_2`, `_3` no fim do nome |
+
+Cada pasta de análise contém:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `relatorio.html` | Porcentagens, volumes, o modelo 3D, o perfil da parede e as linhas detectadas, numa página que abre sem internet |
+| `linhas_N_<foto>.png` | Cada foto com o topo do costado (verde), a linha de nível (azul-claro), a linha de sedimento (vermelho) e a base do costado (azul) desenhados |
+| `modelo_tanque.html` | O modelo 3D interativo sozinho |
+| `modelo_tanque.obj` + `.mtl` | O mesmo modelo como malha para CAD ou Blender, em metros |
+| `resultados.json` | Todos os números, inclusive a altura do sedimento em cada grau da parede, o tanque escolhido e a data da análise |
+| `fotos\` | Cópias das fotos enviadas pelo app no navegador. Análises da linha de comando leem as fotos onde elas estão e não têm esta pasta |
+
+Se `tanques.json` estiver danificado, o app guarda o arquivo como `tanques.corrompido-<data>.json`, continua com os tanques que conseguiu ler (ou com uma lista vazia) e avisa.
+
+**Resultados de versões antigas.** Versões anteriores gravavam as análises em `results\<data_hora>\`, `tank_report\`, `relatorio_tanque\` ou `output\`, algumas com nomes de arquivo em inglês. A cada início, o app move essas análises para `resultados` e dá aos arquivos os nomes atuais: `results.json` vira `resultados.json`, `report.html` vira `relatorio.html`, `tank_model.*` vira `modelo_tanque.*`, `overlay_*.png` vira `linhas_*.png` e `photos` vira `fotos`. O app só move uma pasta cujo arquivo de resultados foi gravado por uma versão anterior deste app. Em `results`, `tank_report` e `output` vale só o `results.json` das versões anteriores à 0.4. Em `relatorio_tanque`, a pasta padrão da linha de comando nas versões 0.4 e 0.5, vale também o `resultados.json` daquelas versões. Pastas de outros programas com esses nomes ficam onde estão, assim como as pastas escolhidas com `--out` que já usam os nomes atuais. Uma pasta sem data no nome recebe a data do arquivo de resultados. O app nunca sobrescreve um arquivo e só apaga a pasta antiga quando ela fica vazia. A janela preta mostra cada mudança numa linha que começa com "resultados antigos:". Se um arquivo estiver aberto em outro programa, o app tenta de novo no início seguinte.
+
+Uma cópia instalada com `pip`, sem a pasta do clone, guarda os dados na pasta de onde o app foi aberto e não move pastas antigas, porque essa pasta pode ser qualquer uma. A variável de ambiente `TANK_SEDIMENT_DATA` escolhe outra pasta para os dados.
 
 ## Atualizações
 
@@ -48,7 +95,7 @@ O app pergunta por conta própria quando um arquivo não dá leitura, quando as 
 ## Pela linha de comando
 
 ```bash
-python -m tank_sediment examples/tank_view2_montage.webp --diameter 18 --height 9 --out saida/vista2
+python -m tank_sediment examples/tank_view2_montage.webp --diameter 18 --height 9
 ```
 
 ```
@@ -68,17 +115,18 @@ Conteúdo do tanque
   parede vista nas fotos: 122 de 360 graus
 ```
 
-Os 18 m e 9 m deste exemplo são valores de demonstração. Use as dimensões reais do seu tanque.
+Os 18 m e 9 m deste exemplo são valores de demonstração. Use as dimensões reais do seu tanque, ou um tanque da lista:
 
-A pasta de saída contém:
+```bash
+python -m tank_sediment --list-tanks
+python -m tank_sediment foto.jpg --tank "Tanque 1"
+```
 
-| Arquivo | Conteúdo |
-|---|---|
-| `relatorio.html` | Porcentagens, volumes, o modelo 3D, o perfil da parede e as linhas detectadas, numa página que abre sem internet |
-| `linhas_N_<foto>.png` | Cada foto com o topo do costado (verde), a linha de nível (azul-claro), a linha de sedimento (vermelho) e a base do costado (azul) desenhados |
-| `modelo_tanque.html` | O modelo 3D interativo sozinho |
-| `modelo_tanque.obj` + `.mtl` | O mesmo modelo como malha para CAD ou Blender, em metros |
-| `resultados.json` | Todos os números, inclusive a altura do sedimento em cada grau da parede |
+`--tank` usa o diâmetro e a altura salvos para o tanque. O nome segue as regras da conferência de repetidos, então `--tank tq-01` encontra "Tanque 1". Um `--diameter` ou `--height` junto com `--tank` vale no lugar da medida salva, e o app avisa com uma linha "obs.:". Se nenhum tanque da lista tiver o nome digitado, o app para e mostra os nomes salvos. `--list-tanks` mostra a lista com as medidas. Para adicionar, editar ou remover tanques, use o app no navegador.
+
+Num terminal, com fotos e sem `--tank` nem medidas, o app mostra os tanques salvos numerados. Digite o número do tanque, ou aperte Enter para digitar o diâmetro e a altura.
+
+Cada execução grava uma pasta nova em `resultados`, como o app no navegador, e a análise aparece em Análises anteriores. `--out PASTA` grava a análise em outra pasta, e essa análise fica fora de Análises anteriores. A seção [Onde ficam os arquivos](#onde-ficam-os-arquivos) descreve os arquivos de cada análise.
 
 ## Várias fotos do mesmo tanque
 
@@ -114,7 +162,10 @@ Os arquivos de exemplo são montagens de uma mesma imagem em quatro paletas. O a
 
 | Opção | Para que serve |
 |---|---|
-| `--diameter`, `--height` | Diâmetro do tanque e altura do costado em metros (obrigatórios) |
+| `--tank NOME` | Tanque da lista de tanques. O app usa o diâmetro e a altura salvos para ele |
+| `--list-tanks` | Mostra os tanques salvos com as medidas e sai |
+| `--diameter`, `--height` | Diâmetro do tanque e altura do costado em metros. Obrigatórios sem `--tank`. Com `--tank`, valem no lugar da medida salva |
+| `--out PASTA` | Pasta da análise. Padrão: uma pasta nova `resultados\<data_hora>` na pasta do app, que aparece em Análises anteriores |
 | `--fill-height` | Altura do nível do líquido acima do piso, em metros. Padrão: lida na linha de nível das fotos, ou tanque cheio se nenhuma linha de nível aparecer |
 | `--azimuth` | Posição da câmera em volta do tanque, em graus, uma por foto. Sem ela, o app encaixa as fotos ou pergunta |
 | `--place` | `auto` (encaixa, pergunta só se não estiver claro), `browser` (sempre pergunta na página da planta), `terminal` (sempre faz perguntas digitadas) |
@@ -124,7 +175,7 @@ Os arquivos de exemplo são montagens de uma mesma imagem em quatro paletas. O a
 | `--palette` | `auto`, `white-hot`, `black-hot`, `rainbow`, `jet`, `lava`, `magma`, `plasma`, `hot`, `ironbow` |
 | `--panel` | Imagem da montagem a usar: `all` ou um índice a partir de 0 |
 | `--crop x0,y0,x1,y1` | Analisa só um retângulo de cada arquivo, para cortar escalas de cor ou logotipos |
-| `--min-contrast` | Menor degrau de temperatura tratado como linha, como fração da faixa da imagem. Padrão 0,08 (digite `0.08`) |
+| `--min-contrast` | Menor degrau de temperatura tratado como linha, como fração da faixa da imagem. Padrão 0,08 |
 | `--fill-line` | Nível do líquido aproximado na parede, como `"x,y;x,y"`, para um tanque que não está cheio. O app ajusta a linha ao degrau de temperatura mais próximo e procura a linha de sedimento abaixo dela |
 | `--skip-lines N` | Linhas térmicas acima da linha de sedimento a ignorar, para paredes com faixas extras. A última linha ignorada conta como linha de nível |
 | `--gui`, `--port` | Abre o app como página no navegador, na porta indicada (padrão 8765) |
@@ -135,7 +186,7 @@ Os arquivos de exemplo são montagens de uma mesma imagem em quatro paletas. O a
 | `--top-line`, `--bottom-line` | Topo ou base do costado como `"x,y;x,y;x,y"`, para fotos em que a detecção erra, por exemplo quando há prédios e tubulações atrás da borda em vez de céu |
 | `--plotly-cdn` | Arquivos HTML menores, que precisam de internet para abrir |
 
-`python -m tank_sediment -h` mostra a ajuda completa. Os números digitados na linha de comando usam ponto decimal (`--height 8.5`).
+`python -m tank_sediment -h` mostra a ajuda completa. Os números digitados na linha de comando aceitam ponto ou vírgula decimal: `--height 8.5` ou `--height "8,5"`. As aspas fazem a vírgula funcionar também no PowerShell.
 
 ## Os limites pela linha de comando
 
@@ -145,8 +196,7 @@ O detector procura céu atrás da borda, um degrau de temperatura claro na pared
 python -m tank_sediment caldo_clarificado.png --diameter 18 --height 9 `
     --top-line "32,17;70,12;108,15" `
     --bottom-line "32,80;70,82;108,80" `
-    --sediment-line "32,74;108,74" `
-    --out saida\caldo
+    --sediment-line "32,74;108,74"
 ```
 
 Confira as linhas na foto depois. A linha vermelha tem de ficar no degrau que você quis marcar, e as linhas verde e azul na borda e no pé da parede. Quando a parede tem uma faixa fina acima do degrau principal, o primeiro degrau abaixo da borda é essa faixa. `--sediment-line` faz o app ler o degrau principal.
@@ -226,3 +276,5 @@ model.write_obj("tank.obj")
 pip install pytest
 python -m pytest
 ```
+
+Os testes gravam tanques e análises numa pasta temporária (`tests/conftest.py` aponta `TANK_SEDIMENT_DATA` para ela) e deixam intactos os dados da pasta do app.

@@ -1,8 +1,13 @@
 .venv/
 __pycache__/
 .pytest_cache/
-output/
-tank_report/
 *.egg-info/
-results/
 resultados/
+tanques.json
+tanques.corrompido-*.json
+.tanques-*.tmp
+# folders older versions wrote; the app moves them into resultados/ at start
+results/
+tank_report/
+relatorio_tanque/
+output/

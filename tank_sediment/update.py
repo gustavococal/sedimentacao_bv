@@ -20,8 +20,9 @@ SKIP_ENV = "TANK_SEDIMENT_NO_UPDATE"
 
 def _git(root: Path, *args: str, timeout: float = 20) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=timeout,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},  # never stop to ask for a password
+        # git writes commit subjects in UTF-8; the Windows default code page would garble "análise"
+        ["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},  # never stop to ask for a password
     )
 
 

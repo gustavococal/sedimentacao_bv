@@ -14,10 +14,8 @@ from .analysis import PanelResult, PhotoResult
 from .geometry import N_BINS
 from .model3d import TankModel
 from .plan import PLAN_CSS, plan_data, plan_script
+from .storage import MODEL_FILE, MODEL_PAGE, OVERLAY_PREFIX, REPORT_FILE, RESULTS_FILE, fmt_datetime, now_iso
 from .text import fmt, fmt_g, signed_angle
-
-# Output file names, as the person sees them in the results folder
-REPORT_FILE, RESULTS_FILE, MODEL_FILE, MODEL_PAGE = "relatorio.html", "resultados.json", "modelo_tanque.obj", "modelo_tanque.html"
 
 GREEN, RED, BLUE = (80, 220, 80), (40, 40, 235), (235, 150, 40)  # BGR
 
@@ -209,9 +207,21 @@ def _positions_section(photos: list[PhotoResult]) -> list[str]:
     ]
 
 
-def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, plotly_js: str = "inline") -> None:
-    """Write a self-contained HTML report."""
+def _run_heading(run: dict | None) -> tuple[str, str]:
+    """Title and the start of the subtitle: which tank, and when the analysis ran."""
+    run = run or {}
+    name = run.get("tank_name")
+    name = name.strip() if isinstance(name, str) else ""
+    when = fmt_datetime(run.get("created"))
+    title = f"Relatório de sedimento: {html.escape(name)}" if name else "Relatório de sedimento do tanque"
+    return title, (f"Análise de {when}. " if when else "")
+
+
+def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, plotly_js: str = "inline",
+                 run: dict | None = None) -> None:
+    """Write a self-contained HTML report. run, as in write_outputs, names the tank and the date."""
     s = model.summary()
+    title, when = _run_heading(run)
     if any(p.ok and p.liquid_level is not None for p in photos):
         fill_source = "linha de nível lida nas fotos"
     elif s["fill_pct_of_shell_height"] >= 99.95:
@@ -222,9 +232,9 @@ def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, 
     parts = [
         "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
-        f"<title>Relatório de sedimento do tanque</title><style>{_CSS}</style></head><body><main>",
-        "<h1>Relatório de sedimento do tanque</h1>",
-        f"<p class='sub'>Tanque de {fmt_g(s['diameter_m'])} m de diâmetro × {fmt_g(s['shell_height_m'])} m de altura do costado, "
+        f"<title>{title}</title><style>{_CSS}</style></head><body><main>",
+        f"<h1>{title}</h1>",
+        f"<p class='sub'>{when}Tanque de {fmt_g(s['diameter_m'])} m de diâmetro × {fmt_g(s['shell_height_m'])} m de altura do costado, "
         f"nível do líquido a {fmt_g(s['fill_height_m'])} m. {len([p for p in photos if p.ok])} foto(s) usada(s).</p>",
         "<div class='tiles'>",
         f"<div class='tile key'><b>{fmt(s['sediment_pct_of_contents'], 1)}%</b><span>sedimento, parte do conteúdo do tanque</span></div>",
@@ -291,22 +301,37 @@ def write_report(path: str | Path, photos: list[PhotoResult], model: TankModel, 
 
 
 def write_outputs(out_dir: str | Path, photos: list[PhotoResult], model: TankModel, report: bool = True,
-                  plotly_js: str = "inline") -> dict[str, Path]:
-    """Write overlays, results.json, the OBJ model and the HTML report."""
+                  plotly_js: str = "inline", run: dict | None = None) -> dict[str, Path]:
+    """Write overlays, resultados.json, the OBJ model and the HTML report.
+
+    run says which tank and when: {"created", "tank_id", "tank_name",
+    "app_version"} (storage.run_metadata builds it). It goes into the results
+    file under "run", with missing keys filled in, and names the tank in the report.
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
     for i, photo in enumerate(photos, 1):
-        p = out / f"linhas_{i}_{photo.path.stem}.png"
-        cv2.imwrite(str(p), photo_overlay(photo))
-        written[f"overlay_{i}"] = p
+        p = out / f"{OVERLAY_PREFIX}{i}_{photo.path.stem}.png"
+        # Encode in memory and let Python write the file: on Windows cv2.imwrite opens the path through
+        # the ANSI code page and silently writes nothing under a folder such as "Área de Trabalho".
+        ok, buf = cv2.imencode(".png", photo_overlay(photo))
+        if ok:
+            p.write_bytes(buf.tobytes())
+            written[f"overlay_{i}"] = p
+    data = results_dict(photos, model)
+    if run is not None:
+        from . import __version__
+
+        run = {"created": now_iso(), "tank_id": None, "tank_name": None, "app_version": __version__, **run}
+        data = {"run": run, **data}
     written["results"] = out / RESULTS_FILE
-    written["results"].write_text(json.dumps(results_dict(photos, model), indent=2))
+    written["results"].write_text(json.dumps(data, indent=2), encoding="utf-8")
     written["model_obj"] = out / MODEL_FILE
     model.write_obj(written["model_obj"])
     written["model_html"] = out / MODEL_PAGE
     model.figure("Modelo de sedimento do tanque").write_html(str(written["model_html"]), include_plotlyjs=plotly_js)
     if report:
         written["report"] = out / REPORT_FILE
-        write_report(written["report"], photos, model, plotly_js)
+        write_report(written["report"], photos, model, plotly_js, run=run)
     return written
