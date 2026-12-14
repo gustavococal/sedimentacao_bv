@@ -5,8 +5,8 @@ Lê fotos infravermelhas de um tanque cilíndrico vertical, traça na parede a l
 ## Instalação
 
 ```bash
-git clone https://github.com/dhwmyvk9tb-bit/tank-sediment.git
-cd tank-sediment
+git clone https://github.com/gustavococal/sedimentacao_bv.git
+cd sedimentacao_bv
 pip install -r requirements.txt
 ```
 

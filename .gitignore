@@ -11,3 +11,5 @@ results/
 tank_report/
 relatorio_tanque/
 output/
+# Windows shortcuts point at this machine's paths
+*.lnk
